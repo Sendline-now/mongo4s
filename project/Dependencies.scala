@@ -19,9 +19,9 @@ object Dependencies {
 
     val kyo = "1.0.0-RC7"
 
-    val rapid = "2.9.10"
+    val rapid = "2.9.11"
 
-    val medeia  = "1.0.9"
+    val medeia  = "1.0.10"
     val zioBson = "1.0.12"
     val calypso = "0.7.0"
 

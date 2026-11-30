@@ -149,6 +149,30 @@ final class ConditionalWritesItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers
       }.asserting(_ shouldBe (1L to 50L).toList)
     }
 
+    "keep every concurrent increment when an import repeats its floor" in {
+      withDatabase("counters_floor") { (_, database) =>
+        for
+          counters <- MongoCounters.create[IO, S](database)
+          initial  <- counters.atLeast("orders", -4L)
+          floor    <- counters.atLeast("orders", 5000L)
+          writes   <- (List.fill(50)(counters.next("orders")).parSequence, List.fill(50)(counters.atLeast("orders", floor)).parSequence).parTupled
+          finalVal <- counters.atLeast("orders", floor)
+        yield (initial, writes._1.sorted, finalVal)
+      }.asserting(_ shouldBe (-4L, (5001L to 5050L).toList, 5050L))
+    }
+
+    "roll back a floor set in an aborted transaction" in {
+      withDatabase("counters_floor_tx") { (client, database) =>
+        val abort = IllegalStateException("abort the import")
+        for
+          counters <- MongoCounters.create[IO, S](database)
+          _        <- counters.atLeast("orders", 41L)
+          result   <- client.withTransaction(counters.atLeast("orders", 100L) *> IO.raiseError[Unit](abort)).attempt
+          stored   <- counters.current("orders")
+        yield (result, stored) shouldBe (Left(abort), Some(41L))
+      }
+    }
+
     "carry on from a reset, and store one document per name under _id" in {
       withDatabase("counters_reset") { (_, database) =>
         for

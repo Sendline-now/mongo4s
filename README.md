@@ -111,6 +111,19 @@ Already have a model on `medeia`, `zio-schema`, or `calypso`? Swap `derives Wire
 instead of constructing it from a collection directly — `E` and `K` come from the type arguments, not from the
 arguments, so they have to be written out) — see [BSON codecs](#bson-codecs) below for all four backends.
 
+If MongoDB uses a private certificate authority, pass its mounted PEM file when acquiring the client:
+
+```scala
+MongoClientResource.fromConnectionStringWithCa[IO](uri, caFile = Path.of("/etc/mongo-tls/ca.crt"))
+```
+
+Import `java.nio.file.Path`. The same factory is available in all four runtimes and on `MongoClient`.
+It enables TLS and verifies the server hostname. Only this client trusts the certificates in the file, which can
+contain one CA or a bundle. Credentials and replica-set options still come from the URI. The file is read on
+acquisition, so recreate the client after rotating the CA. Include each DNS name used by the driver in the server
+certificate SANs, including the member hostnames advertised by a replica set. For mutual TLS with a client certificate and private key,
+pass your configured `MongoClientSettings` to `fromSettings`.
+
 Already have a `MongoClientSettings` built elsewhere (connection pool tuning, read/write concerns, TLS, credentials,
 …)? Use `MongoClientResource.fromSettings` instead of `fromConnectionString`. `MongoClient.fromClient`/`fromSettings`/
 `fromConnectionString` give you the same thing unwrapped, if you'd rather own `.close` yourself.
@@ -118,7 +131,9 @@ Already have a `MongoClientSettings` built elsewhere (connection pool tuning, re
 a client nothing else is still using.
 
 `client.ping(timeout)` asks the server for `{ping: 1}` and answers whether it replied in time — `false` rather than a
-failure when it did not, the timeout applied by the driver itself. For a readiness check that should not wait on the
+failure when it did not, the timeout applied by the driver itself. For a startup check, `client.pingOrRaise(timeout)`
+returns `F[Unit]` and propagates the failure through the effect. A translated `MongoError` carries the driver exception
+in its cause. For a readiness check that should not wait on the
 network, `MongoClientResource.reachability(client, interval)` pings in the background and hands back the last answer:
 
 ```scala
@@ -2211,12 +2226,14 @@ for
   number   <- counters.next("orders")                           // 1, then 2, 3, …
   block    <- counters.next("ids", step = 100L)                 // reserve a block of 100: this is its last value
   current  <- counters.current("orders")                        // Option[Long], without moving it
+  floor    <- counters.atLeast("orders", 500L)                  // after an import, raise to 500 or keep the higher value
   _        <- counters.reset("orders", 1000L)                   // the next one is 1001
 yield number
 ```
 
 Each counter is a document `{_id: name, value: n}`, so the key is the counter's name and the `_id` index is all it
-needs. `next` hands every value out exactly once however many callers race for it, and like everything else it takes
+needs. `atLeast` uses one atomic `$max` upsert and returns the resulting value. An absent counter starts at the supplied
+floor, and retrying the call preserves any intervening increments. `next` hands every value out exactly once however many callers race for it, and like everything else it takes
 a session, so a number can be drawn inside a transaction. `Counters[F]` is the trait, for a double of your own;
 `FakeCounters` in the testkit is the real implementation over a `FakeMongoCollection`.
 

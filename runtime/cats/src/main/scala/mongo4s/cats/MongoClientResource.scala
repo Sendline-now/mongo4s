@@ -1,5 +1,7 @@
 package mongo4s.cats
 
+import java.nio.file.Path
+
 import scala.concurrent.duration.FiniteDuration
 
 import cats.effect.kernel.Async
@@ -28,6 +30,11 @@ object MongoClientResource:
   def fromConnectionString[F[*]](connectionString: String)(using F: Async[F], config: RsBridgeConfig): Resource[F, MongoClient[F, CatsStream[F]]] =
     Resource.make(
       MongoClient.fromConnectionString[F, CatsStream[F]](connectionString)
+    )(_.close)
+
+  def fromConnectionStringWithCa[F[*]](connectionString: String, caFile: Path)(using F: Async[F], config: RsBridgeConfig): Resource[F, MongoClient[F, CatsStream[F]]] =
+    Resource.make(
+      MongoClient.fromConnectionStringWithCa[F, CatsStream[F]](connectionString, caFile)
     )(_.close)
 
   def reachability[F[*], S[*]](client: MongoClient[F, S], interval: FiniteDuration)(using F: Async[F], rs: RsBridge[F, S]): Resource[F, F[Boolean]] =

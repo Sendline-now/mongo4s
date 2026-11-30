@@ -1,5 +1,7 @@
 package mongo4s.kyo
 
+import java.nio.file.Path
+
 import kyo.{<, Abort, Async, Scope, Sync}
 import com.mongodb.MongoClientSettings
 import com.mongodb.reactivestreams.client.MongoClient as RSMongoClient
@@ -24,3 +26,8 @@ object MongoClientResource:
       config: RsBridgeConfig
   ): MongoClient[KIO, KStream] < (Scope & Sync & Async & Abort[Throwable]) =
     Scope.acquireRelease(MongoClient.fromConnectionString[KIO, KStream](connectionString))(_.close)
+
+  def fromConnectionStringWithCa(connectionString: String, caFile: Path)(using
+      config: RsBridgeConfig
+  ): MongoClient[KIO, KStream] < (Scope & Sync & Async & Abort[Throwable]) =
+    Scope.acquireRelease(MongoClient.fromConnectionStringWithCa[KIO, KStream](connectionString, caFile))(_.close)

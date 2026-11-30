@@ -1,5 +1,7 @@
 package mongo4s.zio
 
+import java.nio.file.Path
+
 import zio.{Scope, Task, ZIO}
 import com.mongodb.MongoClientSettings
 import com.mongodb.reactivestreams.client.MongoClient as RSMongoClient
@@ -23,4 +25,9 @@ object MongoClientResource:
   def fromConnectionString(connectionString: String)(using config: RsBridgeConfig): ZIO[Scope, Throwable, MongoClient[Task, ZioStream]] =
     ZIO.acquireRelease(
       MongoClient.fromConnectionString[Task, ZioStream](connectionString)
+    )(_.close.orDie)
+
+  def fromConnectionStringWithCa(connectionString: String, caFile: Path)(using config: RsBridgeConfig): ZIO[Scope, Throwable, MongoClient[Task, ZioStream]] =
+    ZIO.acquireRelease(
+      MongoClient.fromConnectionStringWithCa[Task, ZioStream](connectionString, caFile)
     )(_.close.orDie)

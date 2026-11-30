@@ -57,6 +57,16 @@ final class FakeConcurrencySpec extends AnyWordSpec, Matchers:
       }
     }
 
+    "preserve every increment while an import retries its floor" in {
+      val counters = FakeCounters[IO, S]()
+      counters.atLeast("orders", 5000L).unsafeRunSync() shouldBe 5000L
+
+      val values = concurrently(100)(i => if i % 2 == 0 then counters.next("orders") else counters.atLeast("orders", 5000L))
+
+      values.count(_.isRight) shouldBe 100
+      counters.current("orders").unsafeRunSync() shouldBe Some(5050L)
+    }
+
     "insert exactly one of many concurrent upserts on the same key" in {
       (1 to rounds).foreach { _ =>
         val c       = fresh

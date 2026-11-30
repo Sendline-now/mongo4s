@@ -1,5 +1,6 @@
 package mongo4s
 
+import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 
 import scala.concurrent.duration.FiniteDuration
@@ -8,7 +9,7 @@ import org.bson.{BsonDocument, BsonInt32}
 import com.mongodb.MongoClientSettings
 import com.mongodb.reactivestreams.client.{ClientSession, MongoClient as RSMongoClient, MongoClients}
 
-import mongo4s.internal.MongoClientImpl
+import mongo4s.internal.{MongoClientImpl, MongoTlsSettings}
 import mongo4s.bson.{BsonDocumentDecoder, DecodeResult}
 import mongo4s.changestream.{ChangeEvent, WatchOptions}
 import mongo4s.results.ClientBulkWriteResult
@@ -61,9 +62,10 @@ trait MongoClient[F[*], S[*]]:
     }
 
   def ping(timeout: FiniteDuration)(using F: Effect[F], rs: RsBridge[F, S]): F[Boolean] =
-    F.handleErrorWith(
-      F.map(rs.one(underlying.getDatabase(MongoClient.Admin).withTimeout(timeout.toMillis, TimeUnit.MILLISECONDS).runCommand(MongoClient.Ping)))(_ => true)
-    )(_ => F.pure(false))
+    F.handleErrorWith(F.map(pingOrRaise(timeout))(_ => true))(_ => F.pure(false))
+
+  def pingOrRaise(timeout: FiniteDuration)(using F: Effect[F], rs: RsBridge[F, S]): F[Unit] =
+    F.void(rs.one(underlying.getDatabase(MongoClient.Admin).withTimeout(timeout.toMillis, TimeUnit.MILLISECONDS).runCommand(MongoClient.Ping)))
 
   def close: F[Unit]
 
@@ -88,3 +90,6 @@ object MongoClient:
     F.delay {
       MongoClientImpl(MongoClients.create(connectionString))
     }
+
+  def fromConnectionStringWithCa[F[*], S[*]](connectionString: String, caFile: Path)(using F: Effect[F], rs: RsBridge[F, S]): F[MongoClient[F, S]] =
+    F.flatMap(F.delay(MongoTlsSettings(connectionString, caFile)))(fromSettings[F, S])
