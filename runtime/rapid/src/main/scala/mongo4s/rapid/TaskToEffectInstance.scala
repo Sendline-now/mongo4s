@@ -17,7 +17,7 @@ trait TaskToEffectInstance:
     def raiseError[A](error: Throwable): Task[A]                          = Task.error(error)
     def handleErrorWith[A](fa: Task[A])(f: Throwable => Task[A]): Task[A] = fa.handleError(f)
 
-    override def suspend[A](fa: => Task[A]): Task[A] = Task.pure(()).flatMap(_ => fa)
+    override def suspend[A](fa: => Task[A]): Task[A] = Task.defer(fa)
 
     override def sleep(duration: FiniteDuration): Task[Unit] = Task.sleep(duration)
 

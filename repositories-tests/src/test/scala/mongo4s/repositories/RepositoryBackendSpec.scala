@@ -267,6 +267,18 @@ trait RepositoryBackendSpec[F[*], S[*]] extends AnyWordSpec, Matchers:
       run(sequence.next("ids", step = 100L)) shouldBe 200L
     }
 
+    "create at the supplied floor, raise it, and keep intervening increments when an import retries" in {
+      val sequence = counters
+      val floor    = 9007199254740992L
+
+      run(sequence.atLeast("orders", -4L)) shouldBe -4L
+      run(sequence.atLeast("orders", floor)) shouldBe floor
+      run(sequence.atLeast("orders", floor + 1L)) shouldBe floor + 1L
+      run(sequence.next("orders")) shouldBe floor + 2L
+      run(sequence.atLeast("orders", floor)) shouldBe floor + 2L
+      run(sequence.current("invoices")) shouldBe None
+    }
+
     "report nothing for a counter that was never moved" in {
       run(counters.current("orders")) shouldBe None
     }

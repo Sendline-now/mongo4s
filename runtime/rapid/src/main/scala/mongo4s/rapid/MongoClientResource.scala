@@ -1,5 +1,7 @@
 package mongo4s.rapid
 
+import java.nio.file.Path
+
 import rapid.Task
 import com.mongodb.MongoClientSettings
 import com.mongodb.reactivestreams.client.MongoClient as RSMongoClient
@@ -25,3 +27,8 @@ object MongoClientResource:
       config: RsBridgeConfig
   ): Task[A] =
     withClient(MongoClient.fromConnectionString[Task, RapidStream](connectionString))(use)
+
+  def fromConnectionStringWithCa[A](connectionString: String, caFile: Path)(use: MongoClient[Task, RapidStream] => Task[A])(using
+      config: RsBridgeConfig
+  ): Task[A] =
+    withClient(MongoClient.fromConnectionStringWithCa[Task, RapidStream](connectionString, caFile))(use)

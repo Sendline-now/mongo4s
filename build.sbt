@@ -6,7 +6,7 @@ import scala.xml.{Elem, Node}
 lazy val currentOrganization  = "now.sendline"
 lazy val previousOrganization = "org.mongo4s"
 
-lazy val binaryCompatibleWith = Set((currentOrganization, "6.0.0"))
+lazy val binaryCompatibleWith = Set((currentOrganization, "6.0.0"), (currentOrganization, "6.1.0"))
 
 lazy val requiredJdk = 25
 
