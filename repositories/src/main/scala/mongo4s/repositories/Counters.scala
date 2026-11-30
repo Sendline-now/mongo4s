@@ -9,6 +9,7 @@ import mongo4s.{Effect, Field, MongoCollection, MongoDatabase}
 
 trait Counters[F[*]]:
   def next(name: String, step: Long = 1L)(using session: Option[ClientSession] = None): F[Long]
+  def atLeast(name: String, floor: Long)(using session: Option[ClientSession] = None): F[Long]
   def current(name: String)(using session: Option[ClientSession] = None): F[Option[Long]]
   def reset(name: String, value: Long = 0L)(using session: Option[ClientSession] = None): F[Unit]
 
@@ -38,7 +39,7 @@ open class MongoCounters[F[*], S[*]](protected val collection: MongoCollection[F
     then F.raiseError(IllegalArgumentException(s"a counter only moves forward, got a step of $step"))
     else upsertValue(name, Update.inc(valueField, step))
 
-  def atLeast(name: String, floor: Long)(using session: Option[ClientSession] = None): F[Long] =
+  def atLeast(name: String, floor: Long)(using session: Option[ClientSession]): F[Long] =
     upsertValue(name, Update.max(valueField, floor))
 
   private def upsertValue(name: String, update: Update[Counter])(using session: Option[ClientSession]): F[Long] =

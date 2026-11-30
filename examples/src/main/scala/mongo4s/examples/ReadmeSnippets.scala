@@ -1,11 +1,12 @@
 package mongo4s.examples
 
 import java.time.Instant
+import java.nio.file.Path
 
-import cats.effect.IO
+import cats.effect.{IO, Resource}
 import org.bson.types.ObjectId
 import org.bson.{BsonArray, BsonDocument, BsonInt32, BsonString, BsonTimestamp}
-import com.mongodb.{ExplainVerbosity, WriteConcern}
+import com.mongodb.{ConnectionString, ExplainVerbosity, MongoClientSettings, WriteConcern}
 import com.mongodb.client.model.{Collation, TimeSeriesGranularity}
 import com.mongodb.client.model.changestream.FullDocument
 
@@ -17,7 +18,7 @@ import mongo4s.bson.{BsonCodec, BsonDocumentCodec, BsonEncoder, BsonTypeName, De
 import mongo4s.bson.direct.{notStored, stored, DocumentCodecBridge, ScalarWireCodec, WireCodec, WireCodecConfig}
 import mongo4s.operations.*
 import mongo4s.operations.geometry.Geometry
-import mongo4s.{Field, MongoClient, MongoCollection, MongoDatabase, MongoError, PrimaryKey, RsBridgeConfig, WithId, withTransaction}
+import mongo4s.{Field, MongoClient, MongoCollection, MongoDatabase, MongoError, MongoTls, PrimaryKey, RsBridgeConfig, WithId, withTransaction}
 
 import scala.concurrent.duration.given
 import mongo4s.cats.CatsInstances.given
@@ -74,6 +75,26 @@ object ReadmeSnippets:
     MongoClientResource.reachability(client, 5.seconds).use { reachable =>
       reachable.flatMap(up => IO.println(s"mongo reachable: $up"))
     }
+
+  def startupCheck(client: MongoClient[IO, S]): IO[Unit] =
+    client.pingOrRaise(5.seconds)
+
+  // --- Private certificate authority ---
+
+  def privateCa(uri: String): IO[Boolean] =
+    MongoClientResource.fromConnectionStringWithCa[IO](uri, caFile = Path.of("/etc/mongo-tls/ca.crt")).use(_.ping(5.seconds))
+
+  def privateCaWithSettings(uri: String): IO[Boolean] =
+    val settings = IO.blocking {
+      MongoClientSettings
+        .builder()
+        .applyConnectionString(ConnectionString(uri))
+        .applicationName("orders")
+        .applyToSslSettings(_.enabled(true).context(MongoTls.trustingCa(Path.of("/etc/mongo-tls/ca.crt"))): Unit)
+        .build()
+    }
+
+    Resource.eval(settings).flatMap(MongoClientResource.fromSettings[IO]).use(_.ping(5.seconds))
 
   // --- Field selectors ---
 
@@ -463,6 +484,7 @@ object ReadmeSnippets:
       number   <- counters.next("orders")
       _        <- counters.next("ids", step = 100L)
       _        <- counters.current("orders")
+      _        <- counters.atLeast("orders", 500L)
       _        <- counters.reset("orders", 1000L)
     yield number
 

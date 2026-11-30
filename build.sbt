@@ -1,5 +1,6 @@
 import Dependencies.Versions
-import com.typesafe.tools.mima.plugin.MimaKeys.mimaPreviousArtifacts
+import com.typesafe.tools.mima.core.{ProblemFilters, ReversedMissingMethodProblem}
+import com.typesafe.tools.mima.plugin.MimaKeys.{mimaBinaryIssueFilters, mimaPreviousArtifacts}
 
 import scala.xml.{Elem, Node}
 
@@ -73,7 +74,7 @@ lazy val commonSettings = relocationSettings ++ Seq(
   organizationHomepage   := Some(uri("https://oss.sendline.now/")),
   homepage               := Some(uri("https://oss.sendline.now/mongo4s/")),
   description            := "Mongo client, bson-codecs and repositories for Scala 3",
-  version                := "6.1.0",
+  version                := "6.2.0",
   versionScheme          := Some("semver-spec"),
   scalaVersion           := Versions.scala3,
   parallelExecution      := true,
@@ -256,6 +257,7 @@ lazy val repositories = project
   .settings(
     name := "mongo4s-repositories",
     libraryDependencies ++= Seq(Dependencies.Cats.catsEffect3 % Test, Dependencies.Cats.catsEffect3Testing),
+    mimaBinaryIssueFilters += ProblemFilters.exclude[ReversedMissingMethodProblem]("mongo4s.repositories.Counters.atLeast"),
   )
   .dependsOn(core)
 

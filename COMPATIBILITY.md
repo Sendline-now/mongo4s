@@ -13,6 +13,17 @@
   `build.sbt`, so nothing is waived silently. A major release — `3.0.0`, `4.0.0`, `5.0.0` — has no such exceptions: its
   migration guide below is what the major version covers.
 
+## Upgrading from 6.1.0 to 6.2.0
+
+Binary compatible for calling code: MiMa checks `6.2.0` against `6.0.0` and `6.1.0`. It finds one problem, and
+`build.sbt` excludes it by name. `Counters` gains an abstract
+`atLeast(name: String, floor: Long)(using session: Option[ClientSession] = None): F[Long]`.
+
+The method is abstract because `Counters[F]` has no `Effect[F]`, so it cannot carry a body that refuses in `F`.
+`MongoCounters` and `FakeCounters` implement it. A `Counters` of your own stops compiling until you add it. Linked
+against `6.2.0` without recompiling, it throws `AbstractMethodError` when something calls `atLeast` on it. Code that
+only calls a `Counters` is unaffected.
+
 ## Upgrading from 6.0.0 to 6.1.0
 
 Binary compatible: MiMa checks `6.1.0` against `6.0.0` and finds nothing. Nothing to change in calling code. The
