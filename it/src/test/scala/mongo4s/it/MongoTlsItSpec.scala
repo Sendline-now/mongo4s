@@ -9,8 +9,9 @@ import org.scalatest.wordspec.AsyncWordSpec
 import org.scalatest.matchers.should.Matchers
 import cats.effect.testing.scalatest.AsyncIOSpec
 import org.testcontainers.containers.GenericContainer
+import com.mongodb.{ConnectionString, MongoClientSettings}
 
-import mongo4s.MongoError
+import mongo4s.{MongoError, MongoTls}
 import mongo4s.cats.MongoClientResource
 
 import scala.concurrent.duration.given
@@ -69,6 +70,18 @@ final class MongoTlsItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeA
   "fromConnectionStringWithCa" should {
     "enable TLS and trust the server when its CA is the second certificate in the mounted bundle" in {
       ping(uri, bundle).asserting(_ shouldBe true)
+    }
+
+    "trust the bundle through MongoTls.trustingCa in settings built by the caller" in {
+      val settings =
+        MongoClientSettings
+          .builder()
+          .applyConnectionString(ConnectionString(uri))
+          .applicationName("mongo4s-tls")
+          .applyToSslSettings(_.enabled(true).context(MongoTls.trustingCa(bundle)): Unit)
+          .build()
+
+      MongoClientResource.fromSettings[IO](settings).use(_.ping(5.seconds)).asserting(_ shouldBe true)
     }
 
     "refuse a server whose certificate was signed by another CA" in {

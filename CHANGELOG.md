@@ -8,6 +8,29 @@ Notable changes per release. Breaking changes and how to migrate are in
 This file starts at `2.0.0`. `1.0.0` was released without one, and `1.1.0` was never published — its changes are
 part of `2.0.0` below.
 
+## 6.2.0
+
+Binary compatible with `6.0.0` and `6.1.0`, checked by MiMa, with one exclusion: `Counters` gains an abstract
+`atLeast`, which a `Counters` of your own has to implement. See [COMPATIBILITY.md](COMPATIBILITY.md).
+
+### Added
+
+- **`Counters.atLeast(name, floor)`** raises a counter to at least `floor` with one atomic `$max` upsert and returns
+  the resulting value. An absent counter starts at `floor`. Increments made in the meantime are kept, so an import can
+  repeat it safely, and it takes a session like the rest.
+- **A client that trusts a mounted CA file.** `fromConnectionStringWithCa(uri, caFile)` on `MongoClient` and on every
+  runtime's `MongoClientResource` turns on TLS with hostname verification and trusts the PEM certificates in the file,
+  and only those. It refuses `tls=false`, `tlsAllowInvalidHostnames` and `tlsInsecure` before it reads the file. The
+  Java driver does not support `tlsCAFile` in the URI.
+- **`MongoTls.trustingCa(caFile)`** builds the same `SSLContext` for a `MongoClientSettings` of your own, to combine
+  the CA with pool tuning or mutual TLS. If the file cannot be read, it throws an `IOException` naming the path.
+- **`MongoClient.pingOrRaise(timeout)`** is `ping` that fails in `F` instead of answering `false`, for startup checks.
+
+### Changed
+
+- On `rapid`, `Effect.suspend` is `Task.defer`.
+- `medeia` `1.0.10`, `rapid` `2.9.11`, sbt `2.1.1`.
+
 ## 6.1.0
 
 Binary compatible with `6.0.0`, checked by MiMa. No code changes; the dependencies move.

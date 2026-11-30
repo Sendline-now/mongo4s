@@ -58,10 +58,10 @@ third-party codec library, nothing beyond `mongo4s-core`, which brings it in:
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "mongo4s-cats"           % "6.1.0", // mongo4s-core + cats-effect integration
-  "now.sendline" %% "mongo4s-bson-direct"    % "6.1.0", // ast-free bson codecs
-  "now.sendline" %% "mongo4s-bson-cats-data" % "6.1.0", // if you need NonEmptyList etc. codec instances
-  "now.sendline" %% "mongo4s-repositories"   % "6.1.0", // if you need auto-generated CRUD repository ops for your model
+  "now.sendline" %% "mongo4s-cats"           % "6.2.0", // mongo4s-core + cats-effect integration
+  "now.sendline" %% "mongo4s-bson-direct"    % "6.2.0", // ast-free bson codecs
+  "now.sendline" %% "mongo4s-bson-cats-data" % "6.2.0", // if you need NonEmptyList etc. codec instances
+  "now.sendline" %% "mongo4s-repositories"   % "6.2.0", // if you need auto-generated CRUD repository ops for your model
 )
 ```
 
@@ -118,11 +118,29 @@ MongoClientResource.fromConnectionStringWithCa[IO](uri, caFile = Path.of("/etc/m
 ```
 
 Import `java.nio.file.Path`. The same factory is available in all four runtimes and on `MongoClient`.
-It enables TLS and verifies the server hostname. Only this client trusts the certificates in the file, which can
-contain one CA or a bundle. Credentials and replica-set options still come from the URI. The file is read on
-acquisition, so recreate the client after rotating the CA. Include each DNS name used by the driver in the server
-certificate SANs, including the member hostnames advertised by a replica set. For mutual TLS with a client certificate and private key,
-pass your configured `MongoClientSettings` to `fromSettings`.
+It enables TLS and verifies the server hostname. The file can contain one CA or a bundle, and it replaces the JDK's
+trust store for this client only: the client trusts the certificates in the file and nothing else, so a server with a
+publicly signed certificate, such as Atlas, is refused, while other clients in the JVM keep the default trust store.
+Credentials and replica-set options still come from the URI. The file is read on acquisition, so recreate the client
+after rotating the CA. Include each DNS name used by the driver in the server certificate SANs, including the member
+hostnames advertised by a replica set.
+
+To combine the CA with other settings — pool tuning, an application name, mutual TLS with a client certificate —
+`MongoTls.trustingCa(caFile)` builds the same `SSLContext` for a `MongoClientSettings` of your own. It reads the file
+when called and throws an `IOException` naming the path if it cannot load it, so call it inside the effect:
+
+```scala
+val settings = IO.blocking {
+  MongoClientSettings
+    .builder()
+    .applyConnectionString(ConnectionString(uri))
+    .applicationName("orders")
+    .applyToSslSettings(_.enabled(true).context(MongoTls.trustingCa(caFile)): Unit)
+    .build()
+}
+
+Resource.eval(settings).flatMap(MongoClientResource.fromSettings[IO])
+```
 
 Already have a `MongoClientSettings` built elsewhere (connection pool tuning, read/write concerns, TLS, credentials,
 …)? Use `MongoClientResource.fromSettings` instead of `fromConnectionString`. `MongoClient.fromClient`/`fromSettings`/
@@ -2226,19 +2244,20 @@ for
   number   <- counters.next("orders")                           // 1, then 2, 3, …
   block    <- counters.next("ids", step = 100L)                 // reserve a block of 100: this is its last value
   current  <- counters.current("orders")                        // Option[Long], without moving it
-  floor    <- counters.atLeast("orders", 500L)                  // after an import, raise to 500 or keep the higher value
+  floor    <- counters.atLeast("orders", 500L)                  // raise to 500 or keep the higher value: the next is 501 or more
   _        <- counters.reset("orders", 1000L)                   // the next one is 1001
 yield number
 ```
 
 Each counter is a document `{_id: name, value: n}`, so the key is the counter's name and the `_id` index is all it
-needs. `atLeast` uses one atomic `$max` upsert and returns the resulting value. An absent counter starts at the supplied
-floor, and retrying the call preserves any intervening increments. `next` hands every value out exactly once however many callers race for it, and like everything else it takes
+needs. `atLeast` uses one atomic `$max` upsert and returns the resulting value. The floor counts as already handed out,
+as `reset`'s value does. An absent counter starts at the supplied floor, and retrying the call preserves any
+intervening increments. `next` hands every value out exactly once however many callers race for it, and like everything else it takes
 a session, so a number can be drawn inside a transaction. `Counters[F]` is the trait, for a double of your own;
 `FakeCounters` in the testkit is the real implementation over a `FakeMongoCollection`.
 
 For unit tests, `FakeMongoCollection` (in `mongo4s-testkit`, a published module — add it as
-`"now.sendline" %% "mongo4s-testkit" % "6.1.0" % Test`) implements `MongoCollection` in memory. The exact same
+`"now.sendline" %% "mongo4s-testkit" % "6.2.0" % Test`) implements `MongoCollection` in memory. The exact same
 `Filter`/`Update`/`Field` AST the real driver interprets is interpreted against an in-memory buffer instead, so
 repository logic is testable without a running MongoDB.
 
@@ -2465,7 +2484,7 @@ the other single-result publishers that it guards.
 Published for `Scala 3.9 LTS` under `now.sendline`:
 
 ```scala
-"now.sendline" %% "mongo4s-<module>" % "6.1.0"
+"now.sendline" %% "mongo4s-<module>" % "6.2.0"
 ```
 
 | | Module | Notes |
@@ -2507,6 +2526,11 @@ still `mongo4s`, and MiMa checks it against `org.mongo4s` `5.0.0` and `5.1.1`. S
 version is moved to `now.sendline` by Maven and by sbt. The repository is
 [sendline-now/mongo4s](https://github.com/sendline-now/mongo4s), and the site is
 [oss.sendline.now/mongo4s](https://oss.sendline.now/mongo4s/).
+
+`6.2.0` adds `Counters.atLeast`, a client that trusts a mounted CA file (`fromConnectionStringWithCa`, with
+`MongoTls.trustingCa` for settings of your own) and `pingOrRaise`. It is binary compatible with `6.0.0` and `6.1.0`
+for calling code. A `Counters` implemented outside mongo4s has to add `atLeast`; see
+[COMPATIBILITY.md](COMPATIBILITY.md).
 
 `6.1.0` is binary compatible with `6.0.0` and changes no code. It moves to MongoDB driver `5.15.0` and `fs2` `3.16.0`,
 and is built with sbt `2.1.0`.
