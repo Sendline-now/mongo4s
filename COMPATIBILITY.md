@@ -13,6 +13,12 @@
   `build.sbt`, so nothing is waived silently. A major release — `3.0.0`, `4.0.0`, `5.0.0` — has no such exceptions: its
   migration guide below is what the major version covers.
 
+## Upgrading from 6.2.0 to 6.3.0
+
+Binary compatible: MiMa checks `6.3.0` against `6.0.0`, `6.1.0` and `6.2.0` and finds nothing. Nothing to change in
+calling code. `RsBridge` gains `foldChunks` with a default body that refuses in `F`. An `RsBridge` of your own keeps
+compiling and linking, and only needs to override it to support `insertAll`.
+
 ## Upgrading from 6.1.0 to 6.2.0
 
 Binary compatible for calling code: MiMa checks `6.2.0` against `6.0.0` and `6.1.0`. It finds one problem, and

@@ -1037,6 +1037,40 @@ and no key of the caller's — it is its own collection with its own fixed codec
 `FakeCounters` is the real implementation over a fake collection, which is why the fake had to learn update-based
 upserts first.
 
+## A lease is a document with a fencing token
+
+`MongoLeases` follows the counter's shape: one document per name, keyed by `_id`, moved by one `findOneAndUpdate`
+upsert. The condition "free, expired, or already mine" cannot go in the filter, because the server refuses `$expr` in
+an upsert's query, and a filter on the client's clock would let skew between replicas hand one lease to two owners.
+So the filter matches the name alone, and a pipeline update decides from the document as it was: when the lease is
+free it writes the new owner, expiry and token; otherwise it writes back what is there. The returned document tells
+the caller whether it won. Two first-time callers racing to insert the same `_id` meet a duplicate key, which reads
+as "someone else has it".
+
+The token is what makes a lease safe to act on. An expired owner that is merely slow cannot tell it lost the lease,
+so the token, raised by one on every change of hands and kept on re-acquire, lets the receiving side refuse its
+writes. That is also why `release` expires the document instead of deleting it, and why there is no TTL index: a
+deleted lease would restart at token 1. Leases take no session, because the lost-race duplicate key would abort the
+caller's transaction, and a lease is meant to outlive one anyway.
+
+## A stream is written in chunks through one bridge method
+
+`insertAll` needed the stream folded into `F`, which the four runtimes do in four ways: fs2's `chunkN` and
+`evalScan`, ZIO's `grouped` and `runFoldZIO`, rapid's `chunk` and `fold`, kyo's `rechunk` and `foreachChunk`.
+`RsBridge.foldChunks` names that one operation, so `insertAll` lives once in core, and each runtime overrides it in a
+line. Its default refuses in `F` instead of being abstract, so an `RsBridge` written outside mongo4s keeps linking.
+Each chunk's `BulkWriteFailed` is shifted by what earlier chunks wrote, so the error describes the stream rather
+than its last chunk.
+
+## Client keys are read without a PEM library
+
+`MongoTls.mutual` reads PKCS#8 through the JDK, and converts PKCS#1 RSA and SEC1 EC keys itself with a few lines of
+DER, because those are what openssl and cert-manager write by default and the JDK reads neither. A SEC1 key's curve
+is taken from the certificate's public key, which also catches a key paired with the wrong kind of certificate. A
+dependency such as Bouncy Castle would cover more formats, but would put a large security library on every user's
+classpath for a single factory. Encrypted keys are refused, since a mounted secret that needs a password just moves
+the problem to wherever the password is kept.
+
 ## A default stands in for the database only when asked
 
 `WireCodec` fails on a missing field unless its type has a missing value of its own — `Option`'s `None`. A
@@ -1151,12 +1185,6 @@ for those who want it.
 
 **A global `CodecProvider` convenience.** It would remove one implicit parameter and reintroduce process-wide
 coupling between unrelated collections. Not worth it.
-
-**Streaming bulk inputs.** `insertMany` and `bulkWrite` take a `Seq`, not an `S`, so the whole input is in memory
-before the first batch goes out. Consuming an `S` would need `RsBridge` to fold a stream into `F`, which none of the
-four runtimes shares a shape for, and the loop it would save is three lines in each of them — chunk the stream,
-`insertMany` each chunk. Until one runtime-neutral way to do it is worth a new abstract member, that loop is the
-answer.
 
 **Simulating pipeline updates in the fake.** A pipeline update computes from the document with aggregation
 expressions, and the fake does not evaluate expressions. It refuses them by name.

@@ -8,7 +8,7 @@ import rapid.{Stream, Task}
 import org.reactivestreams.Publisher
 
 import mongo4s.internal.{PublisherIterator, RsBridgeSupport}
-import mongo4s.{RsBridge, RsBridgeConfig, RsBridgeError, Streamable}
+import mongo4s.{Effect, RsBridge, RsBridgeConfig, RsBridgeError, Streamable}
 
 trait TaskToBridgeInstance:
 
@@ -44,6 +44,11 @@ trait TaskToBridgeInstance:
         case iterator: PublisherIterator[?] => Task(iterator.cancel())
         case _                              => Task.pure(())
       }
+
+    override def foldChunks[A, B](elements: Stream[A], chunkSize: Int, initial: B)(
+        step: (B, List[A]) => Task[B]
+    )(using Effect[Task], Streamable[RapidStream, A]): Task[B] =
+      elements.chunk(chunkSize).fold(initial)((done, chunk) => step(done, chunk.toList))
 
     def list[A](publisher: => Publisher[A]): Task[List[A]] = withTimeout(stream(publisher).toList)
 

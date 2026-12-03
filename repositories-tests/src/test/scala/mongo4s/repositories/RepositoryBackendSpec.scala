@@ -155,6 +155,39 @@ trait RepositoryBackendSpec[F[*], S[*]] extends AnyWordSpec, Matchers:
       }
     }
 
+    "insertAll" should {
+      given Effect[F]             = effectInstance
+      given RsBridge[F, S]        = bridgeInstance
+      given Streamable[S, Person] = streamable
+
+      def people(count: Int): FakeMongoCollection[F, S, Person] =
+        val source = FakeMongoCollection[F, S, Person](summon[BsonDocumentCodec[Person]])
+        run(source.insertMany((1 to count).map(i => Person(i.toString, s"person-$i", i % 90))))
+        source
+
+      "write a stream in chunks, keep its order and count what it wrote" in {
+        val source      = people(1234)
+        val (target, _) = repo()
+
+        run(target.insertAll(source.find().stream, chunkSize = 100)) shouldBe 1234L
+        target.snapshot shouldBe source.snapshot
+      }
+
+      "write nothing and count zero for an empty stream" in {
+        val (target, _) = repo()
+
+        run(target.insertAll(people(0).find().stream)) shouldBe 0L
+        target.snapshot shouldBe Nil
+      }
+
+      "refuse a chunk size below one before reading the stream" in {
+        val (target, _) = repo()
+
+        an[IllegalArgumentException] should be thrownBy run(target.insertAll(people(3).find().stream, chunkSize = 0))
+        target.snapshot shouldBe Nil
+      }
+    }
+
   "insertOne / insertMany" should {
     "add documents, batching inserts across round trips" in {
       val (collection, repository) = repo(batchSize = 2)

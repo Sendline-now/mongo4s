@@ -1,12 +1,14 @@
 package mongo4s.kyo
 
+import java.util.concurrent.atomic.AtomicReference
+
 import kyo.*
 import kyo.Sync
 import kyo.interop.reactivestreams.fromPublisher
 import org.reactivestreams.Publisher
 
 import mongo4s.internal.{PublisherCollector, RsBridgeSupport}
-import mongo4s.{RsBridge, RsBridgeConfig, RsBridgeError, Streamable}
+import mongo4s.{Effect, RsBridge, RsBridgeConfig, RsBridgeError, Streamable}
 
 trait KyoBridgeInstance:
 
@@ -52,8 +54,8 @@ trait KyoBridgeInstance:
         )
       )
 
-    def stream[A](publisher: => Publisher[A])(using ev: Streamable[KStream, A]): KStream[A] =
-      val streamable = ev match
+    private def tagsOf[A](ev: Streamable[KStream, A]): KyoBridgeInstance.KyoStreamable[A] =
+      ev match
         case derived: KyoBridgeInstance.KyoStreamable[A @unchecked] => derived
         case _                                                      =>
           throw UnsupportedOperationException(
@@ -62,6 +64,9 @@ trait KyoBridgeInstance:
               "a concrete element type so the given can be derived."
           )
 
+    def stream[A](publisher: => Publisher[A])(using ev: Streamable[KStream, A]): KStream[A] =
+      val streamable = tagsOf(ev)
+
       given Tag[Emit[Chunk[A]]] = streamable.emitTag
       given Tag[Poll[Chunk[A]]] = streamable.pollTag
 
@@ -69,6 +74,15 @@ trait KyoBridgeInstance:
         .unwrap(Sync.defer(Abort.catching[Throwable](fromPublisher(RsBridgeSupport.translating(publisher), config.bufferSize))))
         .handle(Scope.run)
     end stream
+
+    override def foldChunks[A, B](elements: KStream[A], chunkSize: Int, initial: B)(step: (B, List[A]) => KIO[B])(using Effect[KIO], Streamable[KStream, A]): KIO[B] =
+      given Tag[Emit[Chunk[A]]] = tagsOf(summon[Streamable[KStream, A]]).emitTag
+
+      Sync.defer {
+        val done = AtomicReference(initial)
+        elements.rechunk(chunkSize).foreachChunk(chunk => step(done.get, chunk.toList).map(done.set)).andThen(done.get)
+      }
+    end foldChunks
 
 object KyoBridgeInstance extends KyoBridgeInstance:
   private[kyo] final case class KyoStreamable[A](

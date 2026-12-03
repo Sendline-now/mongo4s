@@ -13,7 +13,7 @@ import com.mongodb.client.model.changestream.FullDocument
 import mongo4s.cats.{CatsStream, MongoClientResource}
 import mongo4s.results.{BulkWriteResult, ExplainSummary, UpdateResult}
 import mongo4s.changestream.{ChangeEvent, WatchOptions}
-import mongo4s.repositories.{BaseMongoRepository, MongoCounters, Page, Repository}
+import mongo4s.repositories.{BaseMongoRepository, MongoCounters, MongoLeases, Page, Repository}
 import mongo4s.bson.{BsonCodec, BsonDocumentCodec, BsonEncoder, BsonTypeName, DecodeResult, FieldNaming}
 import mongo4s.bson.direct.{notStored, stored, DocumentCodecBridge, ScalarWireCodec, WireCodec, WireCodecConfig}
 import mongo4s.operations.*
@@ -95,6 +95,12 @@ object ReadmeSnippets:
     }
 
     Resource.eval(settings).flatMap(MongoClientResource.fromSettings[IO]).use(_.ping(5.seconds))
+
+  def mutualTls(uri: String): IO[Boolean] =
+    val tls = Path.of("/etc/mongo-tls")
+    MongoClientResource
+      .fromConnectionStringWithMutualTls[IO](uri, caFile = tls.resolve("ca.crt"), certificateFile = tls.resolve("tls.crt"), keyFile = tls.resolve("tls.key"))
+      .use(_.ping(5.seconds))
 
   // --- Field selectors ---
 
@@ -488,6 +494,15 @@ object ReadmeSnippets:
       _        <- counters.reset("orders", 1000L)
     yield number
 
+  // --- Leases ---
+
+  def nightlyDigest(database: MongoDatabase[IO, S], pod: String, send: Long => IO[Unit]): IO[Unit] =
+    for
+      leases  <- MongoLeases.create[IO, S](database)
+      granted <- leases.acquire("nightly-digest", pod, 30.seconds)
+      _       <- granted.fold(IO.unit)(lease => send(lease.token) >> leases.release(lease).void)
+    yield ()
+
   // --- Change streams ---
 
   def allEvents(collection: MongoCollection[IO, S, User]): S[ChangeEvent[User]] =
@@ -662,6 +677,9 @@ object ReadmeSnippets:
 
   def importUsers(collection: MongoCollection[IO, S, User], users: List[User]): IO[Unit] =
     collection.insertMany(users, InsertManyOptions.unordered).void
+
+  def importStream(collection: MongoCollection[IO, S, User], users: S[User]): IO[Long] =
+    collection.insertAll(users, chunkSize = 1000)
 
   def bulkUnordered(collection: MongoCollection[IO, S, User]): IO[BulkWriteResult] =
     collection.bulkWrite(
