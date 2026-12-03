@@ -8,6 +8,33 @@ Notable changes per release. Breaking changes and how to migrate are in
 This file starts at `2.0.0`. `1.0.0` was released without one, and `1.1.0` was never published — its changes are
 part of `2.0.0` below.
 
+## 6.3.0
+
+Binary compatible with `6.0.0`, `6.1.0` and `6.2.0`, checked by MiMa.
+
+### Added
+
+- **Leases.** `Leases[F]` in `mongo4s-repositories` hands a named, expiring lease to one owner at a time, for picking
+  which replica runs a job. `MongoLeases.create(database)` keeps them in a collection with majority read and write
+  concern. `acquire` is one atomic upsert judged by the server's clock. The same owner re-acquiring extends its lease;
+  `renew` works only while the lease is still held, `release` ends it early, and `current` reads it. Each lease
+  carries a fencing token that goes up by one whenever the lease passes to a new owner. `FakeLeases` in the testkit
+  implements the same rules in memory, with a clock you can move.
+- **`MongoCollection.insertAll(stream, chunkSize)`** writes a stream from any of the four runtimes as successive
+  `insertMany` calls and returns how many documents it wrote, holding one chunk in memory at a time. A failure stops
+  the stream, and its `BulkWriteFailed` counts positions and inserted documents from the start of the stream.
+  `RsBridge.foldChunks` is what it is built on; it carries a default body, so an `RsBridge` of your own keeps
+  compiling.
+- **Mutual TLS from mounted files.** `fromConnectionStringWithMutualTls(uri, caFile, certificateFile, keyFile)` on
+  `MongoClient` and on every runtime's `MongoClientResource` presents a client certificate as well as trusting the CA,
+  with the same URI checks as `fromConnectionStringWithCa`. `MongoTls.mutual` builds the `SSLContext` for settings of
+  your own. Keys can be PKCS#8, PKCS#1 RSA or SEC1 EC PEM; an encrypted key is refused with an `IOException` naming
+  the file.
+
+### Changed
+
+- sbt `2.1.2`, `rapid` `2.10.0`.
+
 ## 6.2.0
 
 Binary compatible with `6.0.0` and `6.1.0`, checked by MiMa, with one exclusion: `Counters` gains an abstract

@@ -37,6 +37,14 @@ object MongoClientResource:
       MongoClient.fromConnectionStringWithCa[F, CatsStream[F]](connectionString, caFile)
     )(_.close)
 
+  def fromConnectionStringWithMutualTls[F[*]](connectionString: String, caFile: Path, certificateFile: Path, keyFile: Path)(using
+      F: Async[F],
+      config: RsBridgeConfig,
+  ): Resource[F, MongoClient[F, CatsStream[F]]] =
+    Resource.make(
+      MongoClient.fromConnectionStringWithMutualTls[F, CatsStream[F]](connectionString, caFile, certificateFile, keyFile)
+    )(_.close)
+
   def reachability[F[*], S[*]](client: MongoClient[F, S], interval: FiniteDuration)(using F: Async[F], rs: RsBridge[F, S]): Resource[F, F[Boolean]] =
     for
       reachable <- Resource.eval(Ref.of[F, Boolean](false))

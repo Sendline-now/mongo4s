@@ -31,3 +31,10 @@ object MongoClientResource:
     ZIO.acquireRelease(
       MongoClient.fromConnectionStringWithCa[Task, ZioStream](connectionString, caFile)
     )(_.close.orDie)
+
+  def fromConnectionStringWithMutualTls(connectionString: String, caFile: Path, certificateFile: Path, keyFile: Path)(using
+      config: RsBridgeConfig
+  ): ZIO[Scope, Throwable, MongoClient[Task, ZioStream]] =
+    ZIO.acquireRelease(
+      MongoClient.fromConnectionStringWithMutualTls[Task, ZioStream](connectionString, caFile, certificateFile, keyFile)
+    )(_.close.orDie)

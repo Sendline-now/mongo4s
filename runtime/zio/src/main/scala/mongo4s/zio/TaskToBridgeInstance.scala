@@ -6,7 +6,7 @@ import zio.interop.reactivestreams.publisherToStream
 import org.reactivestreams.Publisher
 
 import mongo4s.internal.RsBridgeSupport
-import mongo4s.{RsBridge, RsBridgeConfig, RsBridgeError, Streamable}
+import mongo4s.{Effect, RsBridge, RsBridgeConfig, RsBridgeError, Streamable}
 
 trait TaskToBridgeInstance:
 
@@ -52,5 +52,10 @@ trait TaskToBridgeInstance:
 
     def stream[A](publisher: => Publisher[A])(using Streamable[ZioStream, A]): ZStream[Any, Throwable, A] =
       sourceOf(publisher)
+
+    override def foldChunks[A, B](elements: ZStream[Any, Throwable, A], chunkSize: Int, initial: B)(
+        step: (B, List[A]) => Task[B]
+    )(using Effect[Task], Streamable[ZioStream, A]): Task[B] =
+      elements.grouped(chunkSize).runFoldZIO(initial)((done, chunk) => step(done, chunk.toList))
 
 object TaskToBridgeInstance extends TaskToBridgeInstance

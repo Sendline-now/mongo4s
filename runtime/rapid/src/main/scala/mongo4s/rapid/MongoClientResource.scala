@@ -32,3 +32,8 @@ object MongoClientResource:
       config: RsBridgeConfig
   ): Task[A] =
     withClient(MongoClient.fromConnectionStringWithCa[Task, RapidStream](connectionString, caFile))(use)
+
+  def fromConnectionStringWithMutualTls[A](connectionString: String, caFile: Path, certificateFile: Path, keyFile: Path)(
+      use: MongoClient[Task, RapidStream] => Task[A]
+  )(using config: RsBridgeConfig): Task[A] =
+    withClient(MongoClient.fromConnectionStringWithMutualTls[Task, RapidStream](connectionString, caFile, certificateFile, keyFile))(use)

@@ -41,24 +41,45 @@ final class MongoTlsItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeA
       |mongod --fork --logpath /tmp/mismatch.log --dbpath /tmp/mismatch-db --port 27018 --bind_ip_all --tlsMode requireTLS \
       |  --tlsCertificateKeyFile /tmp/mismatch.pem --tlsCAFile /tmp/ca.pem --tlsAllowConnectionsWithoutCertificates
       |cat other.pem ca.pem > bundle.pem
+      |openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out rsa-pkcs8.key
+      |openssl pkey -in rsa-pkcs8.key -traditional -out rsa-pkcs1.key
+      |openssl ecparam -name prime256v1 -genkey -out ec-sec1.key
+      |openssl pkcs8 -topk8 -nocrypt -in ec-sec1.key -out ec-pkcs8.key
+      |openssl pkcs8 -topk8 -in ec-sec1.key -passout pass:secret -out ec-encrypted.key
+      |printf 'extendedKeyUsage=clientAuth\n' > client-extensions
+      |client() {
+      |  openssl req -new -key "$2" -subj /CN=client -out client.csr
+      |  openssl x509 -req -in client.csr -CA "$3.pem" -CAkey "$3.key" -CAcreateserial -days 1 -extfile client-extensions -out "$1.crt"
+      |}
+      |client rsa rsa-pkcs8.key ca
+      |client ec ec-pkcs8.key ca
+      |client stranger ec-pkcs8.key other
+      |mkdir /tmp/mutual-db
+      |mongod --fork --logpath /tmp/mutual.log --dbpath /tmp/mutual-db --port 27019 --bind_ip_all --tlsMode requireTLS \
+      |  --tlsCertificateKeyFile /tmp/server.pem --tlsCAFile /tmp/ca.pem
       |exec mongod --bind_ip_all --tlsMode requireTLS --tlsCertificateKeyFile /tmp/server.pem --tlsCAFile /tmp/ca.pem --tlsAllowConnectionsWithoutCertificates
       |""".stripMargin
 
   private val directory = Files.createTempDirectory("mongo4s-tls")
   private val bundle    = directory.resolve("bundle.pem")
   private val other     = directory.resolve("other.pem")
+  private val client    =
+    List("rsa.crt", "ec.crt", "stranger.crt", "rsa-pkcs8.key", "rsa-pkcs1.key", "ec-sec1.key", "ec-pkcs8.key", "ec-encrypted.key").map { name =>
+      name -> directory.resolve(name)
+    }.toMap
 
   override def beforeAll(): Unit =
     val host = container.getHost
     val san  = if host.matches("[0-9.]+") || host.contains(":") then s"IP:$host" else s"DNS:$host"
-    container.withExposedPorts(27017, 27018).withEnv("TEST_SAN", san).withCommand("bash", "-c", bootstrap).start()
+    container.withExposedPorts(27017, 27018, 27019).withEnv("TEST_SAN", san).withCommand("bash", "-c", bootstrap).start()
     container.copyFileFromContainer("/tmp/bundle.pem", bundle.toString)
     container.copyFileFromContainer("/tmp/other.pem", other.toString)
+    client.foreach((name, path) => container.copyFileFromContainer(s"/tmp/$name", path.toString))
 
   override def afterAll(): Unit =
     try container.stop()
     finally
-      List(bundle, other, directory).foreach(path => Files.deleteIfExists(path): Unit)
+      (List(bundle, other) ++ client.values :+ directory).foreach(path => Files.deleteIfExists(path): Unit)
 
   private def uriFor(port: Int) = s"mongodb://${container.getHost}:${container.getMappedPort(port)}/?directConnection=true&serverSelectionTimeoutMS=3000"
 
@@ -129,4 +150,34 @@ final class MongoTlsItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeA
           result.swap.toOption.get shouldBe a[IllegalArgumentException]
         }
       }
+  }
+
+  "fromConnectionStringWithMutualTls" should {
+    def mutual(certificate: String, key: String): IO[Boolean] =
+      MongoClientResource.fromConnectionStringWithMutualTls[IO](uriFor(27019), bundle, client(certificate), client(key)).use(_.ping(5.seconds))
+
+    for (certificate, key) <- List("rsa.crt" -> "rsa-pkcs8.key", "rsa.crt" -> "rsa-pkcs1.key", "ec.crt" -> "ec-pkcs8.key", "ec.crt" -> "ec-sec1.key") do
+      s"present a client certificate with its $key key to a server that requires one" in {
+        mutual(certificate, key).asserting(_ shouldBe true)
+      }
+
+    "be refused by that server without a client certificate" in {
+      ping(uriFor(27019), bundle).asserting(_ shouldBe false)
+    }
+
+    "be refused by that server with a client certificate from another CA" in {
+      mutual("stranger.crt", "ec-pkcs8.key").asserting(_ shouldBe false)
+    }
+
+    "name the key file and ask for a decrypted key when it is encrypted" in {
+      mutual("ec.crt", "ec-encrypted.key").attempt.asserting { result =>
+        val error = result.swap.toOption.get
+        error shouldBe a[IOException]
+        error.getMessage should (include(client("ec-encrypted.key").toString) and include("encrypted"))
+      }
+    }
+
+    "refuse an EC key paired with an RSA certificate before connecting" in {
+      mutual("rsa.crt", "ec-sec1.key").attempt.asserting(_.swap.toOption.get.getMessage should include("certificate's key is not"))
+    }
   }

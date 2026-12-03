@@ -6,7 +6,7 @@ import org.reactivestreams.Publisher
 import fs2.interop.reactivestreams.fromPublisher
 
 import mongo4s.internal.{PublisherCollector, RsBridgeSupport}
-import mongo4s.{RsBridge, RsBridgeConfig, RsBridgeError, Streamable}
+import mongo4s.{Effect, RsBridge, RsBridgeConfig, RsBridgeError, Streamable}
 
 trait AsyncToBridgeInstance:
 
@@ -29,6 +29,9 @@ trait AsyncToBridgeInstance:
       Stream
         .eval(source(publisher))
         .flatMap(fromPublisher[F, A](_, 1))
+
+    override def foldChunks[A, B](elements: Stream[F, A], chunkSize: Int, initial: B)(step: (B, List[A]) => F[B])(using Effect[F], Streamable[CatsStream[F], A]): F[B] =
+      elements.chunkN(chunkSize).evalScan(initial)((done, chunk) => step(done, chunk.toList)).compile.lastOrError
 
     private def collect[A](publisher: => Publisher[A], limit: Int): F[List[A]] =
       withTimeout(

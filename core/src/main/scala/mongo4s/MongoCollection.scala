@@ -28,6 +28,21 @@ trait MongoCollection[F[*], S[*], A]:
       session: Option[ClientSession] = None,
   ): F[InsertManyResult]
 
+  def insertAll(documents: S[A], chunkSize: Int = 500, options: InsertManyOptions = InsertManyOptions.default)(using
+      session: Option[ClientSession] = None,
+  )(using F: Effect[F], rs: RsBridge[F, S], streamable: Streamable[S, A]): F[Long] =
+    if chunkSize < 1
+    then F.raiseError(IllegalArgumentException(s"insertAll writes chunks of at least one document, got a chunk size of $chunkSize"))
+    else
+      rs.foldChunks(documents, chunkSize, 0L) { (written, chunk) =>
+        F.handleErrorWith(F.map(insertMany(chunk, options))(_ => written + chunk.size)) { error =>
+          MongoError.translate(error) match
+            case failed: MongoError.BulkWriteFailed => F.raiseError(failed.after(written.toInt, BulkWriteResult.none.copy(insertedCount = written)))
+            case _                                  => F.raiseError(error)
+        }
+      }
+  end insertAll
+
   def find(filter: Filter[A] = Filter.all)(using session: Option[ClientSession] = None): FindQuery[F, S, A]
 
   def replaceOne(

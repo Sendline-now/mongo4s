@@ -93,3 +93,9 @@ object MongoClient:
 
   def fromConnectionStringWithCa[F[*], S[*]](connectionString: String, caFile: Path)(using F: Effect[F], rs: RsBridge[F, S]): F[MongoClient[F, S]] =
     F.flatMap(F.delay(MongoTlsSettings(connectionString, caFile)))(fromSettings[F, S])
+
+  def fromConnectionStringWithMutualTls[F[*], S[*]](connectionString: String, caFile: Path, certificateFile: Path, keyFile: Path)(using
+      F: Effect[F],
+      rs: RsBridge[F, S],
+  ): F[MongoClient[F, S]] =
+    F.flatMap(F.delay(MongoTlsSettings(connectionString, MongoTls.mutual(caFile, certificateFile, keyFile))))(fromSettings[F, S])

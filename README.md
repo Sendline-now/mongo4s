@@ -58,10 +58,10 @@ third-party codec library, nothing beyond `mongo4s-core`, which brings it in:
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "mongo4s-cats"           % "6.2.0", // mongo4s-core + cats-effect integration
-  "now.sendline" %% "mongo4s-bson-direct"    % "6.2.0", // ast-free bson codecs
-  "now.sendline" %% "mongo4s-bson-cats-data" % "6.2.0", // if you need NonEmptyList etc. codec instances
-  "now.sendline" %% "mongo4s-repositories"   % "6.2.0", // if you need auto-generated CRUD repository ops for your model
+  "now.sendline" %% "mongo4s-cats"           % "6.3.0", // mongo4s-core + cats-effect integration
+  "now.sendline" %% "mongo4s-bson-direct"    % "6.3.0", // ast-free bson codecs
+  "now.sendline" %% "mongo4s-bson-cats-data" % "6.3.0", // if you need NonEmptyList etc. codec instances
+  "now.sendline" %% "mongo4s-repositories"   % "6.3.0", // if you need auto-generated CRUD repository ops for your model
 )
 ```
 
@@ -125,9 +125,23 @@ Credentials and replica-set options still come from the URI. The file is read on
 after rotating the CA. Include each DNS name used by the driver in the server certificate SANs, including the member
 hostnames advertised by a replica set.
 
-To combine the CA with other settings — pool tuning, an application name, mutual TLS with a client certificate —
-`MongoTls.trustingCa(caFile)` builds the same `SSLContext` for a `MongoClientSettings` of your own. It reads the file
-when called and throws an `IOException` naming the path if it cannot load it, so call it inside the effect:
+If the server also asks the client for a certificate (mutual TLS), pass the certificate and its key as well. The files
+are the ones a Kubernetes TLS secret or cert-manager mounts:
+
+```scala
+val tls = Path.of("/etc/mongo-tls")
+MongoClientResource.fromConnectionStringWithMutualTls[IO](uri, caFile = tls.resolve("ca.crt"), certificateFile = tls.resolve("tls.crt"), keyFile = tls.resolve("tls.key"))
+```
+
+The certificate file can carry the chain after the client certificate. The key can be PKCS#8 (`BEGIN PRIVATE KEY`),
+PKCS#1 RSA (`BEGIN RSA PRIVATE KEY`) or SEC1 EC (`BEGIN EC PRIVATE KEY`), which covers what openssl and cert-manager
+write. An encrypted key is refused with an `IOException` naming the file; decrypt it first. The CA file works as it
+does above, and the same URI checks apply.
+
+To combine the CA with other settings — pool tuning, an application name — `MongoTls.trustingCa(caFile)` builds the
+same `SSLContext` for a `MongoClientSettings` of your own, and `MongoTls.mutual(caFile, certificateFile, keyFile)`
+builds the mutual one. Both read the files when called and throw an `IOException` naming the path if they cannot load
+them, so call them inside the effect:
 
 ```scala
 val settings = IO.blocking {
@@ -506,6 +520,18 @@ failure, with the count of what landed:
 ```scala
 collection.insertMany(users, InsertManyOptions.unordered)
 ```
+
+An import that arrives as a stream goes through `insertAll`, which writes it as `insertMany` calls of `chunkSize`
+documents (500 unless you say otherwise), one after another, and returns how many it wrote. Memory stays at one
+chunk however long the stream is:
+
+```scala
+collection.insertAll(users, chunkSize = 1000)   // users: S[User], from any of the four runtimes
+```
+
+A failing chunk stops the stream. The `BulkWriteFailed` it raises counts positions from the start of the stream, not
+the chunk, and its `insertedCount` includes every earlier chunk, so a retry knows where to resume. With
+`InsertManyOptions.unordered` the failing chunk still writes what it can before the stream stops.
 
 Each operation family has its own options type on purpose rather than one shared bag: `upsert` means nothing on a
 delete, and a type that offered it there would let you write down a request the server cannot answer.
@@ -2256,8 +2282,42 @@ intervening increments. `next` hands every value out exactly once however many c
 a session, so a number can be drawn inside a transaction. `Counters[F]` is the trait, for a double of your own;
 `FakeCounters` in the testkit is the real implementation over a `FakeMongoCollection`.
 
+### Leases
+
+When several replicas run the same job, a lease picks which one does the work: a named lock that expires on its own,
+so a replica that dies while holding it blocks the others for one ttl at most. `MongoLeases` keeps them in a
+collection, one document per name:
+
+```scala
+import mongo4s.repositories.MongoLeases
+
+for
+  leases  <- MongoLeases.create[IO, S](database)                    // the "leases" collection, or name your own
+  granted <- leases.acquire("nightly-digest", pod, 30.seconds)     // Some(lease) for one replica, None for the rest
+  _       <- granted.fold(IO.unit)(lease => send(lease.token) >> leases.release(lease).void)
+yield ()
+```
+
+`acquire` is one atomic upsert. It succeeds when the lease is free, has expired, or is already held by the same
+owner, which extends it. `renew(lease, ttl)` extends it only while it is still held with that token, and answers
+`None` once another owner has taken it, which is the signal to stop working. `release` ends it early, and `current`
+reads who holds it now.
+
+`token` is a fencing token. It starts at 1 and goes up by one every time the lease passes to a new owner; an owner
+that re-acquires keeps its token. A replica that stalled past its ttl still believes it holds the lease, so pass the
+token along with the work and have the receiving side refuse anything older than the newest token it has seen.
+
+Expiry is judged by the server's clock (`$$NOW`), so clock skew between replicas does not matter, and the collection
+is read and written with majority concern. `release` expires the lease instead of deleting it, so the next owner
+still gets the next token. For the same reason there is no TTL index: one small document per lease name stays.
+Leases take no session. A lost race shows up on the server as a duplicate key, which would abort a surrounding
+transaction. `Leases[F]` is the trait, and `FakeLeases` in the testkit implements the same rules in memory, with a
+clock you can move.
+
+### Testing without a server
+
 For unit tests, `FakeMongoCollection` (in `mongo4s-testkit`, a published module — add it as
-`"now.sendline" %% "mongo4s-testkit" % "6.2.0" % Test`) implements `MongoCollection` in memory. The exact same
+`"now.sendline" %% "mongo4s-testkit" % "6.3.0" % Test`) implements `MongoCollection` in memory. The exact same
 `Filter`/`Update`/`Field` AST the real driver interprets is interpreted against an in-memory buffer instead, so
 repository logic is testable without a running MongoDB.
 
@@ -2484,7 +2544,7 @@ the other single-result publishers that it guards.
 Published for `Scala 3.9 LTS` under `now.sendline`:
 
 ```scala
-"now.sendline" %% "mongo4s-<module>" % "6.2.0"
+"now.sendline" %% "mongo4s-<module>" % "6.3.0"
 ```
 
 | | Module | Notes |
@@ -2500,8 +2560,8 @@ Published for `Scala 3.9 LTS` under `now.sendline`:
 | | `mongo4s-zio` | ZIO 2 + `zio-streams` |
 | | `mongo4s-kyo` | kyo 1.0.0-RC7 |
 | | `mongo4s-rapid` | rapid |
-| repositories | `mongo4s-repositories` | `BaseMongoRepository`, `Repository`, `Page` |
-| testkit | `mongo4s-testkit` | `FakeMongoCollection`, `FakeRepository`, `FakeCounters` — in-memory doubles for unit tests |
+| repositories | `mongo4s-repositories` | `BaseMongoRepository`, `Repository`, `Page`, `Counters`, `Leases` |
+| testkit | `mongo4s-testkit` | `FakeMongoCollection`, `FakeRepository`, `FakeCounters`, `FakeLeases` — in-memory doubles for unit tests |
 
 Every module is built with the same Scala version, so there is no longer a subset that a project on an older
 compiler has to do without.
@@ -2526,6 +2586,10 @@ still `mongo4s`, and MiMa checks it against `org.mongo4s` `5.0.0` and `5.1.1`. S
 version is moved to `now.sendline` by Maven and by sbt. The repository is
 [sendline-now/mongo4s](https://github.com/sendline-now/mongo4s), and the site is
 [oss.sendline.now/mongo4s](https://oss.sendline.now/mongo4s/).
+
+`6.3.0` adds [leases](#leases), `insertAll` for writing a stream in chunks, and mutual TLS from mounted files
+(`fromConnectionStringWithMutualTls`, with `MongoTls.mutual`). It is binary compatible with `6.0.0`, `6.1.0` and
+`6.2.0`, and moves to sbt `2.1.2` and `rapid` `2.10.0`.
 
 `6.2.0` adds `Counters.atLeast`, a client that trusts a mounted CA file (`fromConnectionStringWithCa`, with
 `MongoTls.trustingCa` for settings of your own) and `pingOrRaise`. It is binary compatible with `6.0.0` and `6.1.0`

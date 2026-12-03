@@ -31,3 +31,8 @@ object MongoClientResource:
       config: RsBridgeConfig
   ): MongoClient[KIO, KStream] < (Scope & Sync & Async & Abort[Throwable]) =
     Scope.acquireRelease(MongoClient.fromConnectionStringWithCa[KIO, KStream](connectionString, caFile))(_.close)
+
+  def fromConnectionStringWithMutualTls(connectionString: String, caFile: Path, certificateFile: Path, keyFile: Path)(using
+      config: RsBridgeConfig
+  ): MongoClient[KIO, KStream] < (Scope & Sync & Async & Abort[Throwable]) =
+    Scope.acquireRelease(MongoClient.fromConnectionStringWithMutualTls[KIO, KStream](connectionString, caFile, certificateFile, keyFile))(_.close)
