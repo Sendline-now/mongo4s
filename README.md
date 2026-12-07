@@ -17,6 +17,8 @@ independent modules, each wired in through a `given` import. `core` depends on n
 [![Scala 3](https://img.shields.io/badge/Scala-3-blue)](https://www.scala-lang.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 
+If mongo4s saves you time, a ⭐ on GitHub helps other Scala developers find it.
+
 `mongo4s` wraps the official `mongodb-driver-reactivestreams` directly. A type-safe
 `Field`/`Filter`/`Update` builder replaces string-keyed queries, `PrimaryKey` turns an entity into single- or
 compound-key lookups, and `BaseMongoRepository` gives you CRUD/batch operations over a collection for free. Every
@@ -49,6 +51,8 @@ flowchart LR
 * [Design notes](#design-notes)
 * [Changelog](CHANGELOG.md)
 * [Roadmap](ROADMAP.md)
+* [How it compares](#how-it-compares)
+* [Adopters](#adopters)
 * [Contributing](#contributing)
 
 ## Quick start
@@ -2671,6 +2675,26 @@ or against an in-memory buffer.
 
 Each of those, the failure that motivated it, the sharp edges accepted along the way, and what was rejected:
 **[DESIGN.md](DESIGN.md)**.
+
+## How it compares
+
+- **[mongo4cats](https://github.com/Kirill5k/mongo4cats)** is the closest in spirit: it is also built on the
+  official Java driver, for `cats-effect` with `FS2` and for `ZIO`, and it runs on Scala 2.12 and 2.13 as well as
+  Scala 3. If you are not on Scala 3, use it. `mongo4s` adds `Kyo` and `rapid`, an AST-free codec path,
+  counters and leases, and an in-memory `FakeMongoCollection` for unit tests where `mongo4cats` starts an embedded
+  MongoDB.
+- **[ReactiveMongo](https://github.com/ReactiveMongo/ReactiveMongo)** is its own non-blocking driver, built on
+  `Future`, with a Play module. `mongo4s` wraps the official driver instead, so a new server feature arrives with the
+  driver.
+- **The [official Scala driver](https://www.mongodb.com/docs/languages/scala/)** gives you `Observable`s and no effect
+  type. `mongo4s` is the layer you would otherwise write on top of it: typed fields, filters and updates,
+  repositories, and your runtime's own types.
+
+## Adopters
+
+- [Sendline](https://sendline.now)
+
+Using mongo4s in production? Open a pull request adding your company to this list.
 
 ## Contributing
 
