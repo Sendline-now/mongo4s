@@ -6,6 +6,7 @@ import cats.effect.testing.scalatest.AsyncIOSpec
 
 import cats.effect.IO
 import org.bson.{BsonBoolean, BsonDocument, BsonString}
+import com.mongodb.client.model.{Collation, CollationStrength}
 import com.mongodb.client.model.changestream.{FullDocument, FullDocumentBeforeChange}
 
 import mongo4s.bson.*
@@ -167,6 +168,53 @@ final class WatchOptionsItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers:
         events.head.fullDocumentBeforeChange shouldBe Some(Person("bob", 30))
         events.head.fullDocument shouldBe Some(Person("bob", 31))
       }
+    }
+  }
+
+  "withCollation" should {
+
+    "decide what the stream's own pipeline matches" in {
+      val ignoringCase = Collation.builder().locale("en").collationStrength(CollationStrength.SECONDARY).build()
+      val named        = Seq(Stage.raw[Person](BsonDocument("$match", BsonDocument("fullDocument.name", BsonString("bob")))))
+
+      val program =
+        for
+          client     <- MongoClient.fromConnectionString[IO, S](WatchFixture.connectionString)
+          database   <- client.getDatabase("watch_options")
+          collection <- database.getCollection[Person]("collation")
+
+          now  <- database.runCommand(WatchFixture.Hello).map(_.getTimestamp("operationTime"))
+          _    <- collection.insertMany(List(Person("alice", 1), Person("BOB", 2)))
+          seen <- collection.watch(WatchOptions.default[Person].startingAt(now).withPipeline(named).withCollation(ignoringCase)).take(1).compile.toList
+
+          _ <- client.close
+        yield seen
+
+      program.timeout(30.seconds).asserting(_.flatMap(_.fullDocument).map(_.name) shouldBe List("BOB"))
+    }
+  }
+
+  "withComment" should {
+
+    "mark the open stream in $currentOp, where an operator looks for it" in {
+      val operations = Seq(Stage.raw[BsonDocument](BsonDocument.parse("""{"$currentOp": {"allUsers": true, "idleCursors": true}}""")))
+
+      val program =
+        for
+          client     <- MongoClient.fromConnectionString[IO, S](WatchFixture.connectionString)
+          database   <- client.getDatabase("watch_options")
+          admin      <- client.getDatabase("admin")
+          collection <- database.getCollection[Person]("comment")
+
+          running    = admin.aggregate[BsonDocument](operations).all.map(_.exists(_.toJson.contains("watched-by-it-spec")))
+          fiber     <- collection.watch(WatchOptions.default[Person].withComment("watched-by-it-spec")).compile.drain.start
+          commented <- (IO.sleep(100.millis) *> running).iterateUntil(identity)
+          _         <- fiber.cancel
+
+          _ <- client.close
+        yield commented
+
+      program.timeout(30.seconds).asserting(_ shouldBe true)
     }
   }
 

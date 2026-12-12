@@ -100,6 +100,31 @@ final class CreateCollectionItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers,
       }
     }
 
+    "size a time-series collection's buckets by the span it is given" in {
+      val program =
+        for
+          db      <- database("create_bucketed")
+          _       <- db.createCollection("readings", CreateCollectionOptions.default.withTimeSeries(TimeSeries.on("recordedAt").withBucketSpan(5.minutes)))
+          options <- optionsOf(db, "readings")
+        yield options.getDocument("timeseries")
+
+      program.timeout(30.seconds).asserting { timeseries =>
+        timeseries.getNumber("bucketMaxSpanSeconds").longValue shouldBe 300L
+        timeseries.getNumber("bucketRoundingSeconds").longValue shouldBe 300L
+      }
+    }
+
+    "keep pre- and post-images from the start" in {
+      val program =
+        for
+          db      <- database("create_with_images")
+          _       <- db.createCollection("people", CreateCollectionOptions.default.withPreAndPostImages)
+          options <- optionsOf(db, "people")
+        yield options
+
+      program.timeout(30.seconds).asserting(_.getDocument("changeStreamPreAndPostImages").getBoolean("enabled").getValue shouldBe true)
+    }
+
     "create a clustered collection" in {
       val program =
         for

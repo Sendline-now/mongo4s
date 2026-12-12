@@ -1,5 +1,7 @@
 package mongo4s.cats
 
+import java.util.concurrent.{CountDownLatch, TimeUnit}
+
 import org.scalatest.wordspec.AsyncWordSpec
 import org.scalatest.matchers.should.Matchers
 import cats.effect.testing.scalatest.AsyncIOSpec
@@ -37,8 +39,24 @@ object CatsBridgeSpec:
           def cancel(): Unit         = ()
       )
 
+  final class IdlePublisher[A](first: A*) extends Publisher[A]:
+    val cancelled: CountDownLatch = CountDownLatch(1)
+    val waiting: CountDownLatch   = CountDownLatch(1)
+
+    def subscribe(subscriber: Subscriber[? >: A]): Unit =
+      var left = first.toList
+      subscriber.onSubscribe(
+        new Subscription:
+          def request(n: Long): Unit =
+            val (now, later) = left.splitAt(n.min(Int.MaxValue.toLong).toInt)
+            left = later
+            now.foreach(subscriber.onNext)
+            if now.size < n then waiting.countDown()
+          def cancel(): Unit         = cancelled.countDown()
+      )
+
 final class CatsBridgeSpec extends AsyncWordSpec, AsyncIOSpec, Matchers:
-  import CatsBridgeSpec.{ListPublisher, NeverPublisher}
+  import CatsBridgeSpec.{IdlePublisher, ListPublisher, NeverPublisher}
 
   private val bridge = summon[RsBridge[IO, CatsStream[IO]]]
   private val effect = summon[Effect[IO]]
@@ -69,6 +87,47 @@ final class CatsBridgeSpec extends AsyncWordSpec, AsyncIOSpec, Matchers:
         listed <- list
         all    <- stream.compile.toList
       yield (before, listed, all, built) shouldBe (0, List(1, 2), List(1, 2), 2)
+    }
+  }
+
+  "a cats stream whose publisher has gone quiet" should {
+    def quietly(open: Publisher[Int] => CatsStream[IO][Int])(stop: IO[Unit] => IO[Unit]) =
+      val publisher = IdlePublisher(1)
+
+      for
+        seen    <- IO.ref(List.empty[Int])
+        stopped <- stop(open(publisher).evalMap(n => seen.update(_ :+ n)).compile.drain).timeoutAndForget(5.seconds).attempt
+        values  <- seen.get
+        freed   <- IO.blocking(publisher.cancelled.await(1, TimeUnit.SECONDS))
+      yield (stopped.isRight, values, freed) shouldBe (true, List(1), true)
+
+    def cancelling(running: IO[Unit]): IO[Unit] = running.start.flatMap(fiber => IO.sleep(100.millis) *> fiber.cancel)
+
+    "stop when its fiber is cancelled, rather than at the next element" in quietly(bridge.liveStream(_))(cancelling)
+
+    "stop on a timeout" in quietly(bridge.liveStream(_))(_.timeout(100.millis).voidError)
+
+    "stop on interruptWhen, which ends the stream rather than the fiber" in
+      quietly(bridge.liveStream(_).interruptAfter(100.millis))(identity)
+  }
+
+  "a cats stream over a finite publisher" should {
+    given RsBridgeConfig = RsBridgeConfig.default.withBufferSize(2)
+    val small            = summon[RsBridge[IO, CatsStream[IO]]]
+
+    "stop while it waits for the rest of a chunk" in {
+      val publisher = IdlePublisher(1, 2, 3)
+
+      for
+        fiber <- small.stream(publisher).compile.drain.start
+        _     <- IO.blocking(publisher.waiting.await(5, TimeUnit.SECONDS))
+        done  <- fiber.cancel.timeoutAndForget(5.seconds).attempt
+        freed <- IO.blocking(publisher.cancelled.await(1, TimeUnit.SECONDS))
+      yield (done.isRight, freed) shouldBe (true, true)
+    }
+
+    "keep whole chunks, with the remainder last" in {
+      small.stream(ListPublisher(List(1, 2, 3, 4, 5))).chunks.map(_.toList).compile.toList.asserting(_ shouldBe List(List(1, 2), List(3, 4), List(5)))
     }
   }
 

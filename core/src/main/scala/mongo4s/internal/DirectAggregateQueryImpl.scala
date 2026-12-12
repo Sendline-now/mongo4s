@@ -2,7 +2,7 @@ package mongo4s.internal
 
 import scala.concurrent.duration.FiniteDuration
 
-import org.bson.BsonDocument
+import org.bson.{BsonDocument, BsonValue}
 import org.reactivestreams.Publisher
 import com.mongodb.ExplainVerbosity
 import com.mongodb.client.model.Collation
@@ -37,6 +37,8 @@ private[mongo4s] final class DirectAggregateQueryImpl[F[*], S[*], A](
   def let(variables: BsonDocument): AggregateQuery[F, S, A]             = copy(options = options.withLet(variables))
   def maxAwaitTime(duration: FiniteDuration): AggregateQuery[F, S, A]   = copy(options = options.withMaxAwaitTime(duration))
   def bypassDocumentValidation(value: Boolean): AggregateQuery[F, S, A] = copy(options = options.withBypassDocumentValidation(value))
+
+  override def commandOption(name: String, value: BsonValue): AggregateQuery[F, S, A] = copy(options = options.withCommandOption(name, value))
 
   def explain(verbosity: ExplainVerbosity): F[BsonDocument] =
     rs.one(documents(limited = false).explain(classOf[BsonDocument], verbosity))
@@ -85,6 +87,7 @@ private[mongo4s] final class DirectAggregateQueryImpl[F[*], S[*], A](
     options.let.foreach(value => aggregate = aggregate.let(value))
     options.maxAwaitTimeMillis.foreach(millis => aggregate = aggregate.maxAwaitTime(millis, QueryOptions.MillisUnit))
     options.bypassDocumentValidation.foreach(value => aggregate = aggregate.bypassDocumentValidation(value))
+    options.commandOptions.foreach((name, value) => aggregate = aggregate.commandOption(name, value))
     aggregate
   end configure
 

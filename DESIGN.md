@@ -539,9 +539,23 @@ blocked for the life of the process.
 Cancellation now enqueues the end of the stream, under the same `terminated` compare-and-set that `onComplete` and
 `onError` use, so exactly one terminal reaches the consumer whichever of the three happens first.
 
-The equivalent question for the other three runtimes — does a timeout actually cancel the subscription — was already
-answered: `RsBridgeBackendSpec` asserts it for `one`, `option`, `list` and `unit` on all four, which is what a
-cross-runtime spec is for.
+The equivalent question for the other three runtimes — does a timeout actually cancel the subscription — was asked
+only of `one`, `option`, `list` and `unit`, where `RsBridgeBackendSpec` asserts it on all four. Streams were assumed to
+behave the same, and two did not. Every test that stopped a change stream did it with `take(n)`, which ends on an
+element, and the case that fails is a stream with no element coming.
+
+On `cats`, fs2's `StreamSubscriber` waits for each element in `F.async_`, which cats-effect defines as uncancelable, so
+`cancel`, `timeout` and `interruptWhen` all waited for the next element. Nothing wrapped around it helps, since the
+finalizer that would wake the wait runs only after the wait ends. `ChunkSubscriber` replaces it: the same demand, one
+chunk at a time, with the wait in `F.async` and a finalizer that cancels the subscription. In a loop with no database
+behind it, it is also 1.5 to 2 times faster, which is not why it exists.
+
+On `kyo`, `StreamSubscriber` cancels the subscription when the stream's scope closes, except in the one state an
+interrupted stream is in: waiting. The fiber stopped and the cursor stayed open on the server. `CancellablePublisher`
+keeps the subscription, and the stream's scope cancels it directly. Cancelling twice is allowed by Reactive Streams.
+
+Each runtime's bridge spec now stops a stream over a publisher that has gone quiet, and `RuntimeWatchItSpec` stops an
+idle change stream and looks in `$currentOp` for its cursor.
 
 ## The query AST
 
@@ -694,7 +708,9 @@ an element until the chunk is full or the publisher finishes — its own scalado
 finishes. `find(...).stream` only ever worked by accident: its cursor completes, which flushes the partial chunk.
 
 So the bridge has two stream methods. Finite reads keep `stream` and its buffering, which is what makes them fast.
-Every `watch` goes through `liveStream`, which the cats backend overrides to `fromPublisher(p, 1)`. `liveStream` has
+Every `watch` goes through `liveStream`, which the cats backend overrides with a chunk of one. `ChunkSubscriber` has
+since replaced `fromPublisher` there (see
+[above](#cancelling-a-stream-has-to-wake-whoever-is-waiting-on-it)) and fills chunks the same way. `liveStream` has
 a default implementation delegating to `stream`, both because of the compatibility promise and because zio
 (queue-based), rapid (an enqueue-in-`onNext` iterator) and kyo (`EmitStrategy.Eager`) have no chunk-fill behaviour to
 work around.
@@ -1005,7 +1021,7 @@ bug that survives every test. The rule is the same one the fake follows: answer 
 
 ## A tailable cursor is a live stream
 
-A tailable cursor never completes, and fs2's `fromPublisher` emits only when its chunk fills or the publisher
+A tailable cursor never completes, and the cats bridge emits only when its chunk fills or the publisher
 finishes — so a tailing `find` bridged like any other delivered nothing at all. The cursor type decides the bridge:
 a tailable `find` streams through `RsBridge.liveStream`, the chunk-of-one bridge change streams already use, and every
 other `find` keeps its batching. `all` on a tailable cursor still never returns, which is the cursor's nature rather

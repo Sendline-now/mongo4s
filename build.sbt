@@ -7,7 +7,7 @@ import scala.xml.{Elem, Node}
 lazy val currentOrganization  = "now.sendline"
 lazy val previousOrganization = "org.mongo4s"
 
-lazy val binaryCompatibleWith = Set((currentOrganization, "6.0.0"), (currentOrganization, "6.1.0"), (currentOrganization, "6.2.0"))
+lazy val binaryCompatibleWith = Set((currentOrganization, "6.0.0"), (currentOrganization, "6.1.0"), (currentOrganization, "6.2.0"), (currentOrganization, "6.3.0"))
 
 lazy val requiredJdk = 25
 
@@ -74,7 +74,7 @@ lazy val commonSettings = relocationSettings ++ Seq(
   organizationHomepage   := Some(uri("https://oss.sendline.now/")),
   homepage               := Some(uri("https://oss.sendline.now/mongo4s/")),
   description            := "Mongo client, bson-codecs and repositories for Scala 3",
-  version                := "6.3.0",
+  version                := "6.4.0",
   versionScheme          := Some("semver-spec"),
   scalaVersion           := Versions.scala3,
   parallelExecution      := true,

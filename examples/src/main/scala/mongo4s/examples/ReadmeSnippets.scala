@@ -5,7 +5,7 @@ import java.nio.file.Path
 
 import cats.effect.{IO, Resource}
 import org.bson.types.ObjectId
-import org.bson.{BsonArray, BsonDocument, BsonInt32, BsonString, BsonTimestamp}
+import org.bson.{BsonArray, BsonBoolean, BsonDocument, BsonInt32, BsonString, BsonTimestamp}
 import com.mongodb.{ConnectionString, ExplainVerbosity, MongoClientSettings, WriteConcern}
 import com.mongodb.client.model.{Collation, TimeSeriesGranularity}
 import com.mongodb.client.model.changestream.FullDocument
@@ -355,6 +355,9 @@ object ReadmeSnippets:
   def aggregated(collection: MongoCollection[IO, S, User]): IO[List[User]] =
     collection.aggregate[User](pipeline).allowDiskUse(true).maxTime(10.seconds).all
 
+  def storedBuckets(measurements: MongoCollection[IO, S, BsonDocument]): IO[List[BsonDocument]] =
+    measurements.aggregate[BsonDocument](Nil).commandOption("rawData", BsonBoolean(true)).all
+
   // --- Indexes ---
 
   def indexes(collection: MongoCollection[IO, S, User]): IO[List[BsonDocument]] =
@@ -372,6 +375,7 @@ object ReadmeSnippets:
       listed <- collection.listIndexes
       _      <- collection.dropIndex("name_age")
       _      <- collection.createIndexes(List(Index.ascending(Field.of[User, String](_.name)), Index.descending(ageField)))
+      _      <- collection.createIndexesWith(List(Index.hashed(Field.of[User, String](_.id))), CreateIndexesOptions.default.withMaxTime(10.minutes))
       _      <- collection.dropIndexes
     yield listed
 
@@ -431,7 +435,18 @@ object ReadmeSnippets:
            )
       _ <- database.createCollection("people", CreateCollectionOptions.default.withValidator(jsonSchema))
       _ <- database.createCollection("orders", CreateCollectionOptions.default.withClusteredIndex(ClusteredIndex.onId))
+      _ <- database.createCollection("accounts", CreateCollectionOptions.default.withPreAndPostImages)
     yield ()
+
+  def adultsView(database: MongoDatabase[IO, S], users: MongoCollection[IO, S, User]): IO[List[User]] =
+    for
+      _      <- database.createView("adults", users, Seq(Stage.matching(ageField.gte(18))))
+      adults <- database.getCollection[User]("adults")
+      found  <- adults.find().all
+    yield found
+
+  def runningOperations(admin: MongoDatabase[IO, S]): IO[List[BsonDocument]] =
+    admin.aggregate[BsonDocument](Seq(Stage.raw[BsonDocument](BsonDocument.parse("""{"$currentOp": {"allUsers": true}}""")))).all
 
   def archive(collection: MongoCollection[IO, S, User]): IO[Unit] = collection.renameCollection("people_archive")
 

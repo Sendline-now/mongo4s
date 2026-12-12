@@ -1,5 +1,7 @@
 package mongo4s.zio
 
+import java.util.concurrent.{CountDownLatch, TimeUnit}
+
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -36,8 +38,24 @@ object ZioBridgeSpec:
           def cancel(): Unit         = ()
       )
 
+  final class IdlePublisher[A](first: A*) extends Publisher[A]:
+    val cancelled: CountDownLatch = CountDownLatch(1)
+    val waiting: CountDownLatch   = CountDownLatch(1)
+
+    def subscribe(subscriber: Subscriber[? >: A]): Unit =
+      var left = first.toList
+      subscriber.onSubscribe(
+        new Subscription:
+          def request(n: Long): Unit =
+            val (now, later) = left.splitAt(n.min(Int.MaxValue.toLong).toInt)
+            left = later
+            now.foreach(subscriber.onNext)
+            if now.size < n then waiting.countDown()
+          def cancel(): Unit         = cancelled.countDown()
+      )
+
 final class ZioBridgeSpec extends AnyWordSpec, Matchers:
-  import ZioBridgeSpec.{ListPublisher, NeverPublisher}
+  import ZioBridgeSpec.{IdlePublisher, ListPublisher, NeverPublisher}
 
   private val bridge = summon[RsBridge[Task, ZioStream]]
   private val effect = summon[Effect[Task]]
@@ -70,6 +88,22 @@ final class ZioBridgeSpec extends AnyWordSpec, Matchers:
       run(list) shouldBe List(1, 2)
       run(stream.runCollect).toList shouldBe List(1, 2)
       built shouldBe 2
+    }
+  }
+
+  "a zio stream whose publisher has gone quiet" should {
+    "stop when its fiber is interrupted, rather than at the next element" in {
+      val publisher = IdlePublisher(1)
+
+      val stopped = run(
+        for
+          fiber <- bridge.liveStream(publisher).runDrain.fork
+          _     <- ZIO.sleep(zio.Duration.fromMillis(100))
+          ended <- fiber.interrupt.disconnect.timeout(zio.Duration.fromMillis(5000))
+        yield ended.isDefined
+      )
+
+      (stopped, publisher.cancelled.await(1, TimeUnit.SECONDS)) shouldBe (true, true)
     }
   }
 

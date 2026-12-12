@@ -94,8 +94,9 @@ final class FakeMongoCollection[F[*], S[*], E](
   private def refuseExpressions(what: String): Nothing =
     throw UnsupportedOperationException(s"FakeMongoCollection: $what evaluates an aggregation expression, which the fake does not do, so it is not simulated")
 
-  private def refuseCollation: Nothing =
-    throw UnsupportedOperationException("FakeMongoCollection: a collation changes what matches and how it sorts, so it is not simulated")
+  private def refuseCollation(requested: Boolean): Unit =
+    if requested
+    then throw UnsupportedOperationException("FakeMongoCollection: a collation changes what matches and how it sorts, so it is not simulated")
 
   private def modifiedBy(before: BsonDocument, after: BsonDocument): Long =
     if before == after then 0L else 1L
@@ -436,6 +437,9 @@ final class FakeMongoCollection[F[*], S[*], E](
       indexes.iterator.map(indexName).toList
     }
 
+  override def createIndexesWith(indexes: Seq[Index[E]], options: CreateIndexesOptions)(using session: Option[ClientSession]): F[List[String]] =
+    createIndexes(indexes)
+
   private def alreadyBuilt(index: Index[E]): Boolean =
     val name = indexName(index)
 
@@ -552,6 +556,9 @@ final class FakeMongoCollection[F[*], S[*], E](
       index.partialFilter.map(filter => "partialFilterExpression" -> filter.toBson(naming)),
       Option.when(index.hidden)("hidden" -> BsonBoolean.TRUE),
       index.wildcardProjection.map(projection => "wildcardProjection" -> projection),
+      index.geoBits.map(bits => "bits" -> BsonInt32(bits)),
+      index.geoBounds.map((min, _) => "min" -> BsonDouble(min)),
+      index.geoBounds.map((_, max) => "max" -> BsonDouble(max)),
     ).flatten.foreach((key, value) => description.append(key, value))
 
     description
@@ -1219,9 +1226,10 @@ final class FakeMongoCollection[F[*], S[*], E](
       path: mongo4s.FieldPath,
       filter: Filter[E],
       decoder: mongo4s.bson.BsonDecoder[B],
+      collated: Boolean = false,
   ) extends DistinctQuery[F, S, B]:
 
-    def collation(value: com.mongodb.client.model.Collation): DistinctQuery[F, S, B]        = refuseCollation
+    def collation(value: com.mongodb.client.model.Collation): DistinctQuery[F, S, B]        = FakeDistinctQuery(path, filter, decoder, collated = true)
     def maxTime(duration: scala.concurrent.duration.FiniteDuration): DistinctQuery[F, S, B] = this
     def batchSize(n: Int): DistinctQuery[F, S, B]                                           = this
     def hint(keys: BsonDocument): DistinctQuery[F, S, B]                                    = this
@@ -1234,19 +1242,28 @@ final class FakeMongoCollection[F[*], S[*], E](
       rs.stream(DeferredPublisher(() => locked(decoded)))
 
     def attempting: DecodeAttempts[F, S, B] = new DecodeAttempts[F, S, B]:
-      def all: F[List[DecodeResult[B]]] = atomically(distinctValues(path, filter).map(decoder.decode))
+      def all: F[List[DecodeResult[B]]] = atomically(values.map(decoder.decode))
 
       def stream(using Streamable[S, DecodeResult[B]]): S[DecodeResult[B]] =
-        rs.stream(DeferredPublisher(() => locked(distinctValues(path, filter).map(decoder.decode))))
+        rs.stream(DeferredPublisher(() => locked(values.map(decoder.decode))))
+
+    private def values: List[BsonValue] =
+      refuseCollation(collated)
+      distinctValues(path, filter)
 
     private def decoded: List[B] =
-      distinctValues(path, filter).map(decoder.decode(_).fold(error => throw error.toThrowable, identity))
+      values.map(decoder.decode(_).fold(error => throw error.toThrowable, identity))
 
-  private final class FakeAggregateQuery[B](stages: List[Stage[E]], decoderB: BsonDocumentDecoder[B]) extends AggregateQuery[F, S, B]:
+  private final class FakeAggregateQuery[B](
+      stages: List[Stage[E]],
+      decoderB: BsonDocumentDecoder[B],
+      commandOptions: Set[String] = Set.empty,
+      collated: Boolean = false,
+  ) extends AggregateQuery[F, S, B]:
     def allowDiskUse(allow: Boolean): AggregateQuery[F, S, B] = this
 
     def hint(keys: BsonDocument): AggregateQuery[F, S, B]                                         = this
-    def collation(value: com.mongodb.client.model.Collation): AggregateQuery[F, S, B]             = refuseCollation
+    def collation(value: com.mongodb.client.model.Collation): AggregateQuery[F, S, B]             = FakeAggregateQuery(stages, decoderB, commandOptions, collated = true)
     def maxTime(duration: scala.concurrent.duration.FiniteDuration): AggregateQuery[F, S, B]      = this
     def batchSize(n: Int): AggregateQuery[F, S, B]                                                = this
     def comment(value: String): AggregateQuery[F, S, B]                                           = this
@@ -1254,23 +1271,36 @@ final class FakeMongoCollection[F[*], S[*], E](
     def maxAwaitTime(duration: scala.concurrent.duration.FiniteDuration): AggregateQuery[F, S, B] = this
     def bypassDocumentValidation(value: Boolean): AggregateQuery[F, S, B]                         = this
 
+    override def commandOption(name: String, value: BsonValue): AggregateQuery[F, S, B] =
+      FakeAggregateQuery(stages, decoderB, commandOptions + name, collated)
+
     def explain(verbosity: ExplainVerbosity): F[BsonDocument] =
       F.raiseError(UnsupportedOperationException("FakeMongoCollection: explain needs a real query planner, so it is not simulated"))
 
-    def first: F[Option[B]] = atomically(runPipeline(stages).headOption.map(decoderB.decodeDocument(_).fold(error => throw error.toThrowable, identity)))
+    def first: F[Option[B]] = atomically(rows.headOption.map(decoderB.decodeDocument(_).fold(error => throw error.toThrowable, identity)))
     def all: F[List[B]]     = atomically(decoded)
 
     def stream(using Streamable[S, B]): S[B] =
       rs.stream(DeferredPublisher(() => locked(decoded)))
 
     def attempting: DecodeAttempts[F, S, B] = new DecodeAttempts[F, S, B]:
-      def all: F[List[DecodeResult[B]]] = atomically(runPipeline(stages).map(decoderB.decodeDocument))
+      def all: F[List[DecodeResult[B]]] = atomically(rows.map(decoderB.decodeDocument))
 
       def stream(using Streamable[S, DecodeResult[B]]): S[DecodeResult[B]] =
-        rs.stream(DeferredPublisher(() => locked(runPipeline(stages).map(decoderB.decodeDocument))))
+        rs.stream(DeferredPublisher(() => locked(rows.map(decoderB.decodeDocument))))
+
+    private def rows: List[BsonDocument] =
+      refuseCollation(collated)
+
+      if commandOptions.isEmpty
+      then runPipeline(stages)
+      else
+        throw UnsupportedOperationException(
+          s"FakeMongoCollection: only the server knows what ${commandOptions.mkString(", ")} does to an aggregate, so it is not simulated"
+        )
 
     private def decoded: List[B] =
-      runPipeline(stages).map(decoderB.decodeDocument(_).fold(error => throw error.toThrowable, identity))
+      rows.map(decoderB.decodeDocument(_).fold(error => throw error.toThrowable, identity))
 
   private final class FakeFindQuery(
       filter: Filter[E],
@@ -1278,16 +1308,17 @@ final class FakeMongoCollection[F[*], S[*], E](
       ordering: Sort[E] = Sort.empty[E],
       skipped: Option[Int] = None,
       limited: Option[Int] = None,
+      collated: Boolean = false,
   ) extends FindQuery[F, S, E]:
 
-    def filter(other: Filter[E]): FindQuery[F, S, E]     = FakeFindQuery(Filter.and(filter, other), projection, ordering, skipped, limited)
-    def sort(value: Sort[E]): FindQuery[F, S, E]         = FakeFindQuery(filter, projection, value, skipped, limited)
-    def projection(p: Projection[E]): FindQuery[F, S, E] = FakeFindQuery(filter, p, ordering, skipped, limited)
-    def skip(n: Int): FindQuery[F, S, E]                 = FakeFindQuery(filter, projection, ordering, Some(Bounds.notNegative(n, "skip")), limited)
-    def limit(n: Int): FindQuery[F, S, E]                = FakeFindQuery(filter, projection, ordering, skipped, Some(Bounds.atLeastOne(n, "limit", Bounds.NoLimit)))
+    def filter(other: Filter[E]): FindQuery[F, S, E]     = copy(filter = Filter.and(filter, other))
+    def sort(value: Sort[E]): FindQuery[F, S, E]         = copy(ordering = value)
+    def projection(p: Projection[E]): FindQuery[F, S, E] = copy(projection = p)
+    def skip(n: Int): FindQuery[F, S, E]                 = copy(skipped = Some(Bounds.notNegative(n, "skip")))
+    def limit(n: Int): FindQuery[F, S, E]                = copy(limited = Some(Bounds.atLeastOne(n, "limit", Bounds.NoLimit)))
 
     def hint(keys: BsonDocument): FindQuery[F, S, E]                                         = this
-    def collation(value: com.mongodb.client.model.Collation): FindQuery[F, S, E]             = refuseCollation
+    def collation(value: com.mongodb.client.model.Collation): FindQuery[F, S, E]             = copy(collated = true)
     def maxTime(duration: scala.concurrent.duration.FiniteDuration): FindQuery[F, S, E]      = this
     def batchSize(n: Int): FindQuery[F, S, E]                                                = this
     def comment(value: String): FindQuery[F, S, E]                                           = this
@@ -1333,7 +1364,19 @@ final class FakeMongoCollection[F[*], S[*], E](
 
       def stream(using Streamable[S, DecodeResult[E]]): S[DecodeResult[E]] = rs.stream(DeferredPublisher(() => locked(documents.map(codec.decodeDocument))))
 
+    private def copy(
+        filter: Filter[E] = filter,
+        projection: Projection[E] = projection,
+        ordering: Sort[E] = ordering,
+        skipped: Option[Int] = skipped,
+        limited: Option[Int] = limited,
+        collated: Boolean = collated,
+    ): FakeFindQuery =
+      FakeFindQuery(filter, projection, ordering, skipped, limited, collated)
+
     private def sourceDocuments: List[BsonDocument] =
+      refuseCollation(collated)
+
       val ordered =
         if ordering.isEmpty
         then matching(filter)

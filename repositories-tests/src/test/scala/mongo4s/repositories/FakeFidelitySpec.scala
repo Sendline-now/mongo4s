@@ -242,6 +242,33 @@ final class FakeFidelitySpec extends AnyWordSpec, Matchers:
     }
   }
 
+  "a command option on an aggregation" should {
+
+    "be refused by name in F, since the fake cannot know what it does to the answer" in {
+      val query   = fake(BsonDocument("name", BsonString("a"))).aggregate[BsonDocument](Nil).commandOption("let", BsonDocument())
+      val results = List(query.all.attempt.unsafeRunSync(), query.first.attempt.unsafeRunSync(), query.stream.compile.toList.attempt.unsafeRunSync())
+
+      results.map(_.left.toOption.map(_.getMessage).exists(_.contains("let"))) shouldBe List(true, true, true)
+    }
+  }
+
+  "a collation on a query" should {
+
+    "be refused in F, where the real query would run, and not where it is written" in {
+      val c            = fake(BsonDocument("name", BsonString("a")))
+      val ignoringCase = com.mongodb.client.model.Collation.builder().locale("en").build()
+
+      val results = List(
+        c.find().collation(ignoringCase).limit(1).all.attempt.unsafeRunSync(),
+        c.find().collation(ignoringCase).stream.compile.toList.attempt.unsafeRunSync(),
+        c.distinct(nameF).collation(ignoringCase).all.attempt.unsafeRunSync(),
+        c.aggregate[BsonDocument](Nil).collation(ignoringCase).first.attempt.unsafeRunSync(),
+      )
+
+      results.map(_.left.toOption.map(_.getMessage).exists(_.contains("collation"))) shouldBe List(true, true, true, true)
+    }
+  }
+
   "a refused stage" should {
     "still be named when its AST case carries no operator of its own" in {
       val c       = fake(BsonDocument("name", BsonString("a")))
@@ -356,7 +383,7 @@ final class FakeFidelitySpec extends AnyWordSpec, Matchers:
       val c         = fake(keyed("a"))
       val collation = com.mongodb.client.model.Collation.builder().locale("en").build()
 
-      intercept[UnsupportedOperationException](c.find().collation(collation))
+      intercept[UnsupportedOperationException](c.find().collation(collation).all.unsafeRunSync())
       intercept[UnsupportedOperationException](c.updateOne(Filter.all, Update.set(nameF, "x"), UpdateOptions.default.withCollation(collation)).unsafeRunSync())
       intercept[UnsupportedOperationException](c.deleteMany(Filter.all, DeleteOptions.default.withCollation(collation)).unsafeRunSync())
     }

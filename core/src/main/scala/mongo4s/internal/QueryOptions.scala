@@ -4,7 +4,7 @@ import java.util.concurrent.TimeUnit
 
 import scala.concurrent.duration.FiniteDuration
 
-import org.bson.BsonDocument
+import org.bson.{BsonDocument, BsonValue}
 import com.mongodb.CursorType
 import com.mongodb.client.model.Collation
 
@@ -22,6 +22,7 @@ private[mongo4s] final case class QueryOptions(
     cursorType: Option[CursorType] = None,
     noCursorTimeout: Boolean = false,
     bypassDocumentValidation: Option[Boolean] = None,
+    commandOptions: Map[String, BsonValue] = Map.empty,
 ):
   def withHint(keys: BsonDocument): QueryOptions                 = copy(hint = Some(keys))
   def withCollation(value: Collation): QueryOptions              = copy(collation = Some(value))
@@ -34,6 +35,8 @@ private[mongo4s] final case class QueryOptions(
   def withCursorType(value: CursorType): QueryOptions            = copy(cursorType = Some(value))
   def withNoCursorTimeout: QueryOptions                          = copy(noCursorTimeout = true)
   def withBypassDocumentValidation(value: Boolean): QueryOptions = copy(bypassDocumentValidation = Some(value))
+
+  def withCommandOption(name: String, value: BsonValue): QueryOptions = copy(commandOptions = commandOptions.updated(name, value))
 
   def maxTimeMillis: Option[Long]      = maxTime.map(_.toMillis)
   def maxAwaitTimeMillis: Option[Long] = maxAwaitTime.map(_.toMillis)

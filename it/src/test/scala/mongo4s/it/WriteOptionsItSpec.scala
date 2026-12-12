@@ -202,4 +202,23 @@ final class WriteOptionsItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, Bef
 
       program.asserting(_ shouldBe Some(Note("3", "changed")))
     }
+
+    "stop a findOneAnd* that outlives its maxTime, rather than letting it finish" in {
+      val slow  = Filter.Raw[Note](BsonDocument("$where", BsonString("sleep(1000) || true")))
+      val limit = 100.millis
+
+      val program =
+        for
+          notes    <- seeded("find_one_expired")
+          updated  <- notes.findOneAndUpdate(slow, Update.set(bodyField, "changed"), FindOneAndUpdateOptions.default[Note].withMaxTime(limit)).attempt
+          replaced <- notes.findOneAndReplace(slow, Note("1", "changed"), FindOneAndReplaceOptions.default[Note].withMaxTime(limit)).attempt
+          deleted  <- notes.findOneAndDelete(slow, FindOneAndDeleteOptions.default[Note].withMaxTime(limit)).attempt
+          left     <- notes.find().all
+        yield (List(updated, replaced, deleted), left.map(_.body).toSet)
+
+      program.asserting { case (results, bodies) =>
+        results.map(_.left.toOption.map(_.getClass.getSimpleName)) shouldBe List.fill(3)(Some("ExecutionTimeout"))
+        bodies shouldBe Set("alpha", "BETA", "gamma")
+      }
+    }
   }

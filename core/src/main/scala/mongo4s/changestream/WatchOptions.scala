@@ -2,7 +2,8 @@ package mongo4s.changestream
 
 import scala.concurrent.duration.FiniteDuration
 
-import org.bson.{BsonDocument, BsonTimestamp}
+import org.bson.{BsonDocument, BsonTimestamp, BsonValue}
+import com.mongodb.client.model.Collation
 import com.mongodb.client.model.changestream.{FullDocument, FullDocumentBeforeChange}
 
 import mongo4s.operations.{Bounds, Stage, TimeLimit}
@@ -17,6 +18,9 @@ final class WatchOptions[E] private (
     val maxAwaitTime: Option[FiniteDuration],
     val batchSize: Option[Int],
     val expandedEvents: Boolean,
+    val commandOptions: Map[String, BsonValue],
+    val comment: Option[String],
+    val collation: Option[Collation],
 ):
   def withPipeline(stages: Seq[Stage[E]]): WatchOptions[E] =
     copy(pipeline = stages)
@@ -45,6 +49,15 @@ final class WatchOptions[E] private (
   def withExpandedEvents: WatchOptions[E] =
     copy(expandedEvents = true)
 
+  def withComment(value: String): WatchOptions[E] =
+    copy(comment = Some(value))
+
+  def withCollation(value: Collation): WatchOptions[E] =
+    copy(collation = Some(value))
+
+  def withCommandOption(name: String, value: BsonValue): WatchOptions[E] =
+    copy(commandOptions = commandOptions.updated(name, value))
+
   private def copy(
       pipeline: Seq[Stage[E]] = pipeline,
       fullDocument: FullDocument = fullDocument,
@@ -55,6 +68,9 @@ final class WatchOptions[E] private (
       maxAwaitTime: Option[FiniteDuration] = maxAwaitTime,
       batchSize: Option[Int] = batchSize,
       expandedEvents: Boolean = expandedEvents,
+      commandOptions: Map[String, BsonValue] = commandOptions,
+      comment: Option[String] = comment,
+      collation: Option[Collation] = collation,
   ): WatchOptions[E] =
     new WatchOptions[E](
       pipeline = pipeline,
@@ -66,6 +82,9 @@ final class WatchOptions[E] private (
       maxAwaitTime = maxAwaitTime,
       batchSize = batchSize,
       expandedEvents = expandedEvents,
+      commandOptions = commandOptions,
+      comment = comment,
+      collation = collation,
     )
 
 object WatchOptions:
@@ -80,6 +99,9 @@ object WatchOptions:
       maxAwaitTime = None,
       batchSize = None,
       expandedEvents = false,
+      commandOptions = Map.empty,
+      comment = None,
+      collation = None,
     )
 
   def resumeAfter[E](token: BsonDocument): WatchOptions[E] = default[E].resumingAfter(token)

@@ -7,6 +7,7 @@ import mongo4s.cats.CatsStream
 import mongo4s.changestream.ChangeEvent
 import mongo4s.{Effect, RsBridge, Streamable}
 
+import scala.concurrent.duration.given
 import mongo4s.cats.CatsInstances.given
 
 import WatchFixture.Person
@@ -22,3 +23,13 @@ final class CatsRuntimeWatchItSpec extends RuntimeWatchItSpec[IO, CatsStream[IO]
 
   protected def takeEvents(stream: CatsStream[IO][ChangeEvent[Person]], n: Int): List[ChangeEvent[Person]] =
     stream.take(n.toLong).compile.toList.unsafeRunSync()
+
+  protected def stopsWhenCancelled(stream: CatsStream[IO][ChangeEvent[Person]], whileRunning: => Unit): Boolean =
+    val program =
+      for
+        fiber   <- stream.compile.drain.start
+        _       <- IO.blocking(whileRunning)
+        stopped <- fiber.cancel.timeoutAndForget(10.seconds).attempt
+      yield stopped.isRight
+
+    program.unsafeRunSync()

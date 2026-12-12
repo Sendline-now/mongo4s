@@ -16,6 +16,9 @@ private[mongo4s] object ChangeStreamSupport:
     options.startAtOperationTime.foreach(publisher.startAtOperationTime)
     options.maxAwaitTime.foreach(duration => publisher.maxAwaitTime(duration.toMillis, TimeUnit.MILLISECONDS))
     options.batchSize.foreach(publisher.batchSize)
+    options.comment.foreach(value => publisher.comment(value))
+    options.collation.foreach(publisher.collation)
+    options.commandOptions.foreach((name, value) => publisher.commandOption(name, value))
 
     if options.expandedEvents then publisher.showExpandedEvents(true): Unit
 

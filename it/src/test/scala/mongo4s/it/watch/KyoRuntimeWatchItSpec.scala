@@ -1,6 +1,6 @@
 package mongo4s.it.watch
 
-import kyo.{AllowUnsafe, Duration as KyoDuration, KyoApp, Sync as KyoSync}
+import kyo.{AllowUnsafe, Fiber, Duration as KyoDuration, KyoApp, Sync as KyoSync}
 
 import mongo4s.kyo.{KIO, KStream}
 import mongo4s.changestream.ChangeEvent
@@ -25,3 +25,12 @@ final class KyoRuntimeWatchItSpec extends RuntimeWatchItSpec[KIO, KStream]:
 
   protected def takeEvents(stream: KStream[ChangeEvent[Person]], n: Int): List[ChangeEvent[Person]] =
     run(stream.take(n).run).toList
+
+  protected def stopsWhenCancelled(stream: KStream[ChangeEvent[Person]], whileRunning: => Unit): Boolean =
+    run(
+      for
+        fiber   <- Fiber.initUnscoped(stream.run)
+        _       <- KyoSync.defer(whileRunning)
+        stopped <- fiber.interrupt
+      yield stopped
+    )

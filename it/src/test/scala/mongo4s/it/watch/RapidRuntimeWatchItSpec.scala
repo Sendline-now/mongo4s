@@ -1,5 +1,7 @@
 package mongo4s.it.watch
 
+import java.util.concurrent.{CountDownLatch, TimeUnit}
+
 import rapid.Task
 
 import mongo4s.rapid.RapidStream
@@ -21,3 +23,12 @@ final class RapidRuntimeWatchItSpec extends RuntimeWatchItSpec[Task, RapidStream
 
   protected def takeEvents(stream: RapidStream[ChangeEvent[Person]], n: Int): List[ChangeEvent[Person]] =
     stream.take(n).toList.sync()
+
+  protected def stopsWhenCancelled(stream: RapidStream[ChangeEvent[Person]], whileRunning: => Unit): Boolean =
+    val ended = CountDownLatch(1)
+    val fiber = stream.drain.start.sync()
+
+    fiber.onComplete(_ => ended.countDown())
+    whileRunning
+    fiber.cancel.sync()
+    ended.await(10, TimeUnit.SECONDS)

@@ -1,11 +1,13 @@
 package mongo4s
 
 import org.bson.BsonDocument
+import com.mongodb.client.model.Collation
 import com.mongodb.{ReadConcern, ReadPreference, WriteConcern}
 import com.mongodb.reactivestreams.client.{ClientSession, MongoDatabase as RSMongoDatabase}
 
 import mongo4s.bson.direct.WireCodec
-import mongo4s.operations.CreateCollectionOptions
+import mongo4s.queries.AggregateQuery
+import mongo4s.operations.{CreateCollectionOptions, Stage}
 import mongo4s.changestream.{ChangeEvent, WatchOptions}
 import mongo4s.bson.{BsonDocumentCodec, BsonDocumentDecoder, DecodeResult, FieldNaming}
 
@@ -31,6 +33,17 @@ trait MongoDatabase[F[*], S[*]]:
   )(using
       session: Option[ClientSession] = None,
   ): F[Unit]
+
+  def createView[A](viewName: String, on: MongoCollection[F, S, A], pipeline: Seq[Stage[A]], collation: Option[Collation] = None)(using
+      session: Option[ClientSession] = None,
+  ): F[Unit] =
+    throw UnsupportedOperationException(s"${getClass.getName} does not implement createView; the databases mongo4s opens do")
+
+  def aggregate[B](pipeline: Seq[Stage[?]], naming: FieldNaming = FieldNaming.identity)(using
+      session: Option[ClientSession] = None,
+  )(using BsonDocumentDecoder[B]): AggregateQuery[F, S, B] =
+    throw UnsupportedOperationException(s"${getClass.getName} does not implement aggregate; the databases mongo4s opens do")
+
   def runCommand(command: BsonDocument)(using session: Option[ClientSession] = None): F[BsonDocument]
 
   def drop(using session: Option[ClientSession] = None): F[Unit]

@@ -21,6 +21,8 @@ final class Index[E] private (
     val weights: List[(FieldPath, Int)],
     val defaultLanguage: Option[String],
     val languageOverride: Option[FieldPath],
+    val geoBits: Option[Int],
+    val geoBounds: Option[(Double, Double)],
 ):
   def ascending[A](field: Field[E, A]): Index[E]   = copy(keys = keys :+ (field.path, Index.Direction.Ascending))
   def descending[A](field: Field[E, A]): Index[E]  = copy(keys = keys :+ (field.path, Index.Direction.Descending))
@@ -48,6 +50,14 @@ final class Index[E] private (
   def withDefaultLanguage(language: String): Index[E] = copy(defaultLanguage = Some(language))
 
   def withLanguageOverride(field: Field[E, String]): Index[E] = copy(languageOverride = Some(field.path))
+
+  def withGeoBits(bits: Int): Index[E] =
+    require(bits >= 1 && bits <= 32, s"a 2d index hashes a point into 1 to 32 bits, got $bits")
+    copy(geoBits = Some(bits))
+
+  def withGeoBounds(min: Double, max: Double): Index[E] =
+    require(min < max, s"a 2d index covers the range from its lower bound to its upper one, got $min to $max")
+    copy(geoBounds = Some((min, max)))
 
   def weightsToBson(naming: FieldNaming): Option[BsonDocument] =
     Option.when(weights.nonEmpty)(weights.foldLeft(BsonDocument())((document, entry) => document.append(entry._1.render(naming), BsonInt32(entry._2))))
@@ -82,6 +92,8 @@ final class Index[E] private (
       weights: List[(FieldPath, Int)] = weights,
       defaultLanguage: Option[String] = defaultLanguage,
       languageOverride: Option[FieldPath] = languageOverride,
+      geoBits: Option[Int] = geoBits,
+      geoBounds: Option[(Double, Double)] = geoBounds,
   ): Index[E] =
     new Index(
       keys = keys,
@@ -96,6 +108,8 @@ final class Index[E] private (
       weights = weights,
       defaultLanguage = defaultLanguage,
       languageOverride = languageOverride,
+      geoBits = geoBits,
+      geoBounds = geoBounds,
     )
 
 object Index:
@@ -126,6 +140,8 @@ object Index:
       weights = Nil,
       defaultLanguage = None,
       languageOverride = None,
+      geoBits = None,
+      geoBounds = None,
     )
 
   def ascending[E, A](field: Field[E, A]): Index[E]   = empty[E].ascending(field)
