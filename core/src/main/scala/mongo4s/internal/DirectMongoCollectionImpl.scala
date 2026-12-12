@@ -376,7 +376,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
     )
 
   private def changeStreamPublisher(options: WatchOptions[A])(using session: Option[ClientSession]) =
-    val stages = options.pipeline.map(_.toBson(naming)).toList
+    val stages = options.stages.map(_.toBson(naming)).toList
 
     if stages.isEmpty
     then

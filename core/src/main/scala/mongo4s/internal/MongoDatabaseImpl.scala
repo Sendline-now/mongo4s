@@ -195,7 +195,7 @@ private[mongo4s] final class MongoDatabaseImpl[F[*], S[*]](
   private def changeStreamPublisher[E](options: WatchOptions[E])(using
       session: Option[ClientSession],
   ): ChangeStreamPublisher[BsonDocument] =
-    val stages = options.pipeline.map(_.toBson(FieldNaming.identity)).toList
+    val stages = options.stages.map(_.toBson(FieldNaming.identity)).toList
 
     val base =
       if stages.isEmpty

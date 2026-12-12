@@ -23,6 +23,8 @@ trait TaskToEffectInstance:
 
     override def sleep(duration: FiniteDuration): Task[Unit] = ZIO.sleep(Duration.fromScala(duration))
 
+    override def race[A, B](first: Task[A], second: Task[B]): Task[Either[A, B]] = first.map(Left(_)).raceFirst(second.map(Right(_)))
+
     def handleErrorWith[A](fa: Task[A])(f: Throwable => Task[A]): Task[A] =
       fa.catchAllCause: cause =>
         if cause.isInterrupted

@@ -1,6 +1,8 @@
 package mongo4s.repositories
 
-import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
+
+import scala.concurrent.duration.FiniteDuration
 
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.matchers.should.Matchers
@@ -68,6 +70,39 @@ trait EffectBackendSpec[F[*]] extends AnyWordSpec, Matchers:
       val elapsed = F.flatMap(F.monotonic)(start => F.flatMap(F.sleep(50.millis))(_ => F.map(F.monotonic)(_ - start)))
 
       run(elapsed) should be >= 50.millis
+    }
+  }
+
+  "race" should {
+    def settingAfter(delay: FiniteDuration, flag: AtomicBoolean): F[Unit] =
+      F.flatMap(F.sleep(delay))(_ => F.delay(flag.set(true)))
+
+    "answer with whichever side finishes first" in {
+      run(F.race(F.pure(1), F.sleep(10.seconds))) shouldBe Left(1)
+      run(F.race(F.sleep(10.seconds), F.pure("second"))) shouldBe Right("second")
+    }
+
+    "fail at once when the first side to finish fails" in {
+      val boom = Boom("raced")
+
+      runAttempt(F.race(F.raiseError[Int](boom), F.sleep(10.seconds))) shouldBe Left(boom)
+    }
+
+    "stop the side that loses" in {
+      val finished = AtomicBoolean(false)
+
+      run(F.race(settingAfter(400.millis, finished), F.sleep(50.millis))) shouldBe Right(())
+      Thread.sleep(700)
+      finished.get shouldBe false
+    }
+
+    "stop both sides when the race itself is stopped" in {
+      val (one, other) = (AtomicBoolean(false), AtomicBoolean(false))
+      val inner        = F.race(settingAfter(400.millis, one), settingAfter(400.millis, other))
+
+      run(F.race(inner, F.sleep(50.millis))) shouldBe Right(())
+      Thread.sleep(700)
+      (one.get, other.get) shouldBe (false, false)
     }
   }
 

@@ -6,6 +6,7 @@ import org.scalatest.matchers.should.Matchers
 import org.bson.{BsonDocument, BsonString, BsonTimestamp}
 import com.mongodb.client.model.changestream.{FullDocument, FullDocumentBeforeChange}
 
+import mongo4s.bson.FieldNaming
 import mongo4s.operations.Stage
 
 import scala.concurrent.duration.given
@@ -91,5 +92,19 @@ final class WatchOptionsSpec extends AnyWordSpec, Matchers:
       options.maxAwaitTime shouldBe Some(2.seconds)
       options.batchSize shouldBe Some(64)
       options.expandedEvents shouldBe true
+    }
+  }
+
+  "narrowing to collections" should {
+    "come before the pipeline, survive one set later, and let an invalidate through" in {
+      val mine    = Stage.raw[String](BsonDocument("$match", BsonDocument("a", BsonString("b"))))
+      val options = WatchOptions.default[String].withCollections("orders", "users").withoutCollection("app", "positions").withPipeline(Seq(mine))
+
+      options.stages.map(_.toBson(FieldNaming.identity).toJson) shouldBe Seq(
+        """{"$match": {"$or": [{"ns.coll": {"$in": ["orders", "users"]}}, {"operationType": "invalidate"}]}}""",
+        """{"$match": {"$nor": [{"ns.db": "app", "ns.coll": "positions"}]}}""",
+        """{"$match": {"a": "b"}}""",
+      )
+      options.pipeline shouldBe Seq(mine)
     }
   }

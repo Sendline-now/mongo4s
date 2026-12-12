@@ -323,6 +323,7 @@ lazy val examples = project
       Dependencies.Benchmarks.zioSchema,
       Dependencies.Benchmarks.zioSchemaDerivation,
       Dependencies.Benchmarks.zioSchemaBson,
+      Dependencies.IntegrationTesting.micrometer,
     ),
   )
   .dependsOn(
@@ -379,11 +380,13 @@ lazy val it = project
     mimaPreviousArtifacts := Set.empty,
     Test / fork           := true,
     parallelExecution     := false,
+    Test / javaOptions += "-Dcats.effect.trackFiberContext=true",
     Test / envVars ++= sys.env.get("DOCKER_HOST").map("DOCKER_HOST" -> _).toMap,
     libraryDependencies ++= Seq(
       Dependencies.Cats.catsEffect3,
       Dependencies.Cats.catsEffect3Testing,
       Dependencies.IntegrationTesting.testcontainersMongo,
+      Dependencies.IntegrationTesting.micrometer,
     ),
   )
   .dependsOn(

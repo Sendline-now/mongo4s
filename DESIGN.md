@@ -34,6 +34,8 @@ response to, so the failures are here too.
 * [A tailable cursor is a live stream](#a-tailable-cursor-is-a-live-stream)
 * [Insert-if-absent writes only on insert](#insert-if-absent-writes-only-on-insert)
 * [A counter is a document](#a-counter-is-a-document)
+* [A held lease is measured on the holder's clock](#a-held-lease-is-measured-on-the-holders-clock)
+* [A position is saved before the first event](#a-position-is-saved-before-the-first-event)
 * [A default stands in for the database only when asked](#a-default-stands-in-for-the-database-only-when-asked)
 * [The fake builds an upserted document the way the server does](#the-fake-builds-an-upserted-document-the-way-the-server-does)
 * [The build fails on a warning](#the-build-fails-on-a-warning)
@@ -1082,6 +1084,45 @@ has the same trap with every document, since it reads one as a query on the elem
 
 `$in` has no such form: a regular expression in its list is a pattern. Splitting the list into an `$or` would cost the
 index for the sake of a value few fields can hold, so that one is documented instead.
+
+## A held lease is measured on the holder's clock
+
+`Leases.hold` races the job against a loop that renews the lease. The loop has to give up before the server would hand
+the lease to somebody else, and it cannot ask the server when the server does not answer. So it counts the ttl from
+the moment it *sent* the last renewal that succeeded, on the monotonic clock. The server starts its own ttl later than
+that, when the request arrives, so the holder gives up first. Each renewal is itself raced against what is left, since
+a driver waiting for a server to come back waits thirty seconds by default, longer than most leases. The same clock is
+read once more right before the job starts, since the answer to `acquire` can itself arrive after the ttl: a short job
+would be done before the renewing loop first looked at the time.
+
+`rapid` cancels by interrupting a thread once, and a renewal under `attempt` turns that interrupt into a failure to
+retry. A loop that trusted cancellation alone would go on renewing a lease after its job was done, so it also looks at
+a flag that the end of the job sets.
+
+`race` became a member of `Effect` for this one use. rapid's own `Task.race` is not used:
+stopping it from outside leaves both sides running. Before JDK 21 rapid has no virtual threads, and a fiber that waits
+for a completable holds no thread that could be interrupted, so cancelling it does nothing. A sleeping fiber can be
+cancelled, so there `race` waits in short sleeps, up to 50 ms each.
+
+## A position is saved before the first event
+
+The obvious shape of a resumable change stream saves the token of each event and opens the stream "from now" when there
+is none. It loses events in one case: the consumer opens its stream, stops before anything arrives, and opens it from
+a later now. `WatchPositions.begin` closes that gap by saving the server's `$$CLUSTER_TIME` in one upsert, which keeps
+whatever position is already there, and the stream starts at that time.
+
+The position is saved after the handler, so an event is delivered at least once. Saving it first would deliver at most
+once, and a lost event is harder to notice than a repeated one.
+
+`follow` takes a function that opens the stream instead of a collection. That covers a database, a client and the
+`Attempting` variants with one method, and lets a test pass a stream of its own, since the fake does not simulate
+`watch`.
+
+It also means that `follow` does not know what the stream covers. A database's stream carries the saved positions
+themselves, and each one handled would save the next. So `follow` excludes that one namespace in the options it passes
+on, whatever the scope: on a collection it costs nothing, and it works before anything is decoded. Conditions of this
+kind are kept apart from `withPipeline`, which replaces the pipeline and would drop them. `withCollections` lets an
+`invalidate` through, because it names no collection, and a reader that never saw it could not resume after it.
 
 ## A stream is written in chunks through one bridge method
 

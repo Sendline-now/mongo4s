@@ -17,6 +17,14 @@ trait Leases[F[*]]:
   def release(lease: Lease): F[Boolean]
   def current(name: String): F[Option[Lease]]
 
+  def hold[A](name: String, owner: String, ttl: FiniteDuration)(job: Lease => F[A])(using F: Effect[F]): F[Option[A]] =
+    LeaseKeeper(this, ttl).hold(name, owner)(job)
+
+final class LeaseLost(val lease: Lease, cause: Option[Throwable]) extends RuntimeException(
+      s"the lease ${lease.name} ran out or was taken from ${lease.owner}, who held token ${lease.token}, before its job was done",
+      cause.orNull,
+    )
+
 final case class Lease(name: String, owner: String, token: Long, expiresAt: Instant)
 
 object Lease:

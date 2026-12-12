@@ -2,11 +2,13 @@ package mongo4s.changestream
 
 import scala.concurrent.duration.FiniteDuration
 
-import org.bson.{BsonDocument, BsonTimestamp, BsonValue}
+import org.bson.{BsonArray, BsonDocument, BsonString, BsonTimestamp, BsonValue}
 import com.mongodb.client.model.Collation
-import com.mongodb.client.model.changestream.{FullDocument, FullDocumentBeforeChange}
+import com.mongodb.client.model.changestream.{FullDocument, FullDocumentBeforeChange, OperationType}
 
 import mongo4s.operations.{Bounds, Stage, TimeLimit}
+
+import scala.jdk.CollectionConverters.given
 
 final class WatchOptions[E] private (
     val pipeline: Seq[Stage[E]],
@@ -21,9 +23,33 @@ final class WatchOptions[E] private (
     val commandOptions: Map[String, BsonValue],
     val comment: Option[String],
     val collation: Option[Collation],
+    private[mongo4s] val scope: List[BsonDocument],
 ):
   def withPipeline(stages: Seq[Stage[E]]): WatchOptions[E] =
     copy(pipeline = stages)
+
+  def withCollections(name: String, more: String*): WatchOptions[E] =
+    val names = BsonArray((name :: more.toList).map(BsonString(_)).asJava)
+
+    scopedTo(
+      BsonDocument(
+        "$or",
+        BsonArray(
+          List(
+            BsonDocument("ns.coll", BsonDocument("$in", names)),
+            BsonDocument("operationType", BsonString(OperationType.INVALIDATE.getValue)),
+          ).asJava
+        ),
+      )
+    )
+  end withCollections
+
+  private[mongo4s] def withoutCollection(database: String, name: String): WatchOptions[E] =
+    scopedTo(BsonDocument("$nor", BsonArray(List(BsonDocument("ns.db", BsonString(database)).append("ns.coll", BsonString(name))).asJava)))
+
+  private[mongo4s] def stages: Seq[Stage[E]] = scope.map(condition => Stage.raw[E](BsonDocument("$match", condition))) ++ pipeline
+
+  private def scopedTo(condition: BsonDocument): WatchOptions[E] = copy(scope = scope :+ condition)
 
   def withFullDocument(value: FullDocument): WatchOptions[E] =
     copy(fullDocument = value)
@@ -71,6 +97,7 @@ final class WatchOptions[E] private (
       commandOptions: Map[String, BsonValue] = commandOptions,
       comment: Option[String] = comment,
       collation: Option[Collation] = collation,
+      scope: List[BsonDocument] = scope,
   ): WatchOptions[E] =
     new WatchOptions[E](
       pipeline = pipeline,
@@ -85,6 +112,7 @@ final class WatchOptions[E] private (
       commandOptions = commandOptions,
       comment = comment,
       collation = collation,
+      scope = scope,
     )
 
 object WatchOptions:
@@ -102,6 +130,7 @@ object WatchOptions:
       commandOptions = Map.empty,
       comment = None,
       collation = None,
+      scope = Nil,
     )
 
   def resumeAfter[E](token: BsonDocument): WatchOptions[E] = default[E].resumingAfter(token)

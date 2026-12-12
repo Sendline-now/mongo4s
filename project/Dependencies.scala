@@ -30,6 +30,7 @@ object Dependencies {
     val zioSchema  = "1.9.2"
 
     val testcontainers = "2.0.5"
+    val micrometer     = "1.17.1"
 
     val scalatest = "3.2.20"
   }
@@ -47,6 +48,7 @@ object Dependencies {
 
   object IntegrationTesting {
     val testcontainersMongo = "org.testcontainers" % "testcontainers-mongodb" % Versions.testcontainers % Test
+    val micrometer          = "io.micrometer"      % "micrometer-observation" % Versions.micrometer
   }
 
   object Codecs {

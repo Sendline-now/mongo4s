@@ -22,6 +22,8 @@ trait AsyncToEffectInstance:
 
     override def sleep(duration: FiniteDuration): F[Unit] = F.sleep(duration)
 
+    override def race[A, B](first: F[A], second: F[B]): F[Either[A, B]] = F.race(first, second)
+
     def guaranteeCase[A](fa: F[A])(finalizer: ExitCase => F[Unit]): F[A] =
       F.guaranteeCase(fa)(outcome => runFinalizer(AsyncToEffectInstance.exitCaseOf(outcome), finalizer))
 

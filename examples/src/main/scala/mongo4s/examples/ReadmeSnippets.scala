@@ -3,17 +3,19 @@ package mongo4s.examples
 import java.time.Instant
 import java.nio.file.Path
 
-import cats.effect.{IO, Resource}
+import cats.effect.{IO, IOLocal, Resource}
 import org.bson.types.ObjectId
 import org.bson.{BsonArray, BsonBoolean, BsonDocument, BsonInt32, BsonString, BsonTimestamp}
 import com.mongodb.{ConnectionString, ExplainVerbosity, MongoClientSettings, WriteConcern}
 import com.mongodb.client.model.{Collation, TimeSeriesGranularity}
 import com.mongodb.client.model.changestream.FullDocument
+import com.mongodb.observability.micrometer.MicrometerObservabilitySettings
+import io.micrometer.observation.{Observation, ObservationRegistry}
 
 import mongo4s.cats.{CatsStream, MongoClientResource}
 import mongo4s.results.{BulkWriteResult, ExplainSummary, UpdateResult}
 import mongo4s.changestream.{ChangeEvent, WatchOptions}
-import mongo4s.repositories.{BaseMongoRepository, MongoCounters, MongoLeases, Page, Repository}
+import mongo4s.repositories.{BaseMongoRepository, LeaseLost, Leases, MongoCounters, MongoLeases, MongoWatchPositions, Page, Repository, WatchPositions}
 import mongo4s.bson.{BsonCodec, BsonDocumentCodec, BsonEncoder, BsonTypeName, DecodeResult, FieldNaming}
 import mongo4s.bson.direct.{notStored, stored, DocumentCodecBridge, ScalarWireCodec, WireCodec, WireCodecConfig}
 import mongo4s.operations.*
@@ -517,6 +519,57 @@ object ReadmeSnippets:
       granted <- leases.acquire("nightly-digest", pod, 30.seconds)
       _       <- granted.fold(IO.unit)(lease => send(lease.token) >> leases.release(lease).void)
     yield ()
+
+  def heldDigest(leases: Leases[IO], pod: String, send: Long => IO[Unit]): IO[Option[Unit]] =
+    leases.hold("nightly-digest", pod, 30.seconds)(lease => send(lease.token))
+
+  // --- Following a change stream ---
+
+  def followOrders(database: MongoDatabase[IO, S], orders: MongoCollection[IO, S, Order], mail: ChangeEvent[Order] => IO[Unit]): IO[Unit] =
+    for
+      positions <- MongoWatchPositions.create[IO, S](database)
+      _         <- positions.follow("orders-mailer", WatchOptions.default[Order])(orders.watch(_))(event => mail(event))
+    yield ()
+
+  def mailer(leases: Leases[IO], positions: WatchPositions[IO, S], orders: MongoCollection[IO, S, Order], pod: String, mail: ChangeEvent[Order] => IO[Unit]): IO[Unit] =
+    leases
+      .hold("orders-mailer", pod, 30.seconds)(_ => positions.follow("orders-mailer")(orders.watch(_))(mail))
+      .void
+      .recover { case _: LeaseLost | _: MongoError.Unavailable => () } >>
+      IO.sleep(5.seconds) >> mailer(leases, positions, orders, pod, mail)
+
+  def followDatabase(database: MongoDatabase[IO, S], positions: WatchPositions[IO, S], greet: ChangeEvent[User] => IO[Unit]): IO[Unit] =
+    positions.follow("all-users", WatchOptions.default[User].withCollections("users", "archived_users"))(
+      database.watchAs[User](_)
+    )(event => greet(event))
+
+  def followAttempting(orders: MongoCollection[IO, S, Order], positions: WatchPositions[IO, S], mail: ChangeEvent[DecodeResult[Order]] => IO[Unit]): IO[Unit] =
+    positions.follow("orders-mailer")(orders.watchAttempting(_))(mail)
+
+  // --- Tracing ---
+
+  final class FiberObservationRegistry(scope: ThreadLocal[Observation.Scope]) extends ObservationRegistry:
+    private val config = ObservationRegistry.ObservationConfig()
+
+    def observationConfig(): ObservationRegistry.ObservationConfig   = config
+    def getCurrentObservationScope: Observation.Scope                = scope.get
+    def setCurrentObservationScope(current: Observation.Scope): Unit = scope.set(current)
+    def getCurrentObservation: Observation                           = Option(scope.get).map(_.getCurrentObservation).orNull
+
+  val registry: IO[ObservationRegistry] =
+    IOLocal[Observation.Scope](null).map(local => FiberObservationRegistry(local.unsafeThreadLocal()))
+
+  def traced[A](registry: ObservationRegistry, name: String)(fa: IO[A]): IO[A] =
+    IO(Observation.start(name, registry)).bracket { observation =>
+      IO(observation.openScope()).bracket(_ => fa)(scope => IO(scope.close()))
+    }(observation => IO(observation.stop()))
+
+  def tracedSettings(uri: String, registry: ObservationRegistry): MongoClientSettings =
+    MongoClientSettings
+      .builder()
+      .applyConnectionString(ConnectionString(uri))
+      .observabilitySettings(MicrometerObservabilitySettings.builder().observationRegistry(registry).build())
+      .build()
 
   // --- Change streams ---
 

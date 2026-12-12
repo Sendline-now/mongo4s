@@ -23,6 +23,10 @@ trait KyoEffectInstance:
 
     override def sleep(duration: FiniteDuration): KIO[Unit] = Async.sleep(Duration.fromScala(duration))
 
+    override def race[A, B](first: KIO[A], second: KIO[B]): KIO[Either[A, B]] =
+      val contenders = List[KIO[Either[A, B]]](map(first)(Left(_)), map(second)(Right(_)))
+      Async.raceFirst[Throwable, Either[A, B], Any](contenders)
+
     def guaranteeCase[A](fa: KIO[A])(finalizer: ExitCase => KIO[Unit]): KIO[A] =
       Sync.defer {
         val ended            = AtomicReference[ExitCase](ExitCase.Canceled)
