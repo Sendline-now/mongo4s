@@ -35,6 +35,16 @@ never published; its changes are part of this release.
 
 ### Added
 
+- **`Leases.hold(name, owner, ttl)(job)`** runs a job under a lease: renews the lease while the job runs, releases it
+  afterwards, and interrupts the job with `LeaseLost` if the lease goes to somebody else or cannot be renewed in time.
+- **`WatchPositions`**, with `MongoWatchPositions` and `FakeWatchPositions`: `follow` handles a change stream event by
+  event and saves the position after each, so a restart goes on where the last run stopped. The first run starts from
+  a saved server time, so nothing is missed before the first event either.
+- **`WatchOptions.withCollections(name, more*)`** narrows a change stream over a database or a client to the named
+  collections, on the server.
+- **`Effect.race`**, on all four runtimes. It is abstract, so an `Effect` of your own has to add it.
+- **README: tracing** through the driver's Micrometer support, and how to keep the spans of one fiber together on
+  `cats`.
 - **`upsertKeeping` keeps a nested field.** Keeping `profile.score` sets the other fields of `profile` one by one. It
   used to overwrite the whole of `profile`, the kept field included. A path that cannot be kept, one into an array for
   example, fails the call before anything is written.

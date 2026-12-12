@@ -1663,6 +1663,9 @@ collection.watch().evalTap(handle).evalTap(e => saveToken(e.resumeToken))
 collection.watch(WatchOptions.resumeAfter[User](savedToken))
 ```
 
+`MongoWatchPositions`, in `mongo4s-repositories`, does that for you: see
+[Following a change stream](#following-a-change-stream).
+
 `resumingAfter` and `startingAfter` are alternatives — each clears the other, since the server rejects a stream
 carrying both `resumeAfter` and `startAfter`.
 
@@ -2382,9 +2385,26 @@ owner, which extends it. `renew(lease, ttl)` extends it only while it is still h
 `None` once the lease was released, ran out or was taken, which is the signal to stop working. `release` ends it early
 and answers whether there was still something to end, and `current` reads who holds it now.
 
+`hold` does all of that around a job that may outlast its ttl:
+
+```scala
+val sent: IO[Option[Unit]] = leases.hold("nightly-digest", pod, 30.seconds)(lease => send(lease.token))
+```
+
+It answers `None` without running the job when somebody else holds the lease. If the grant arrives after its ttl has
+run out, the job does not start and `hold` fails with `LeaseLost`. Otherwise it renews the lease every third
+of the ttl while the job runs, and releases it when the job ends, fails or is cancelled. If the lease is lost, the job is
+interrupted and `hold` fails with `LeaseLost`. A renewal that fails, say because the network is down, is tried again
+until the ttl has run out, and then `LeaseLost` carries that failure as its cause. `cats` and `zio` wait for the
+interrupted job to finish its finalizers; `kyo` and `rapid` do not, and `rapid` interrupts a thread, which a job busy
+on the CPU does not notice. So the fencing token still matters. A job that finished just after its lease ended has done
+its work, and `hold` returns its result. A release that fails is not reported: the lease then runs out on its own. Give each replica an `owner` of its own: two
+`hold`s under the same owner both run.
+
 `token` is a fencing token. It starts at 1 and goes up by one every time the lease is taken after it was released or
-ran out, by whichever owner; an owner that re-acquires while it still holds the lease keeps its token. A replica that stalled past its ttl still believes it holds the lease, so pass the
-token along with the work and have the receiving side refuse anything older than the newest token it has seen.
+ran out, by whichever owner; an owner that re-acquires while it still holds the lease keeps its token. A replica that
+stalled past its ttl still believes it holds the lease, so pass the token along with the work and have the receiving
+side refuse anything older than the newest token it has seen.
 
 Expiry is judged by the server's clock (`$$NOW`), so clock skew between replicas does not matter, and the collection
 is read and written with majority concern. `release` expires the lease instead of deleting it, so the next owner
@@ -2392,6 +2412,69 @@ still gets the next token. For the same reason there is no TTL index: one small 
 Leases take no session. A lost race shows up on the server as a duplicate key, which would abort a surrounding
 transaction. `Leases[F]` is the trait, and `FakeLeases` in the testkit implements the same rules in memory, with a
 clock you can move.
+
+### Following a change stream
+
+A consumer of a change stream has to remember how far it got. `MongoWatchPositions` keeps that in a collection, one
+document per name:
+
+```scala
+import mongo4s.repositories.MongoWatchPositions
+
+for
+  positions <- MongoWatchPositions.create[IO, S](database)          // the "watch_positions" collection, or name your own
+  _         <- positions.follow("orders-mailer", WatchOptions.default[Order])(orders.watch(_))(event => mail(event))
+yield ()
+```
+
+`follow` opens the stream after the saved position, handles the events one at a time, and saves the position of each
+one once it is handled. Delivery is at least once: an event whose handler failed, or whose position was not saved in
+time, comes again after a restart, so the handler has to tolerate a repeat. `saveEvery = 100` saves once per hundred
+events, and once more when the stream stops, which costs fewer writes and repeats more after a crash.
+
+The first run saves the server's current time before it opens the stream, so a consumer that stops before its first
+event misses nothing either. A start named in the options is used only while nothing is saved. The stream is opened by
+a function, so `orders.watchAttempting(_)` fits as well, and is the one to use if a document may fail to decode: with
+`watch` such an event fails `follow`, and fails it again after every restart.
+
+To follow a whole database, or the whole client, name the collections you want. Without it the stream also carries
+every other collection there, leases included, and `watchAs[Order]` fails on the first document that is not an `Order`:
+
+```scala
+positions.follow("all-orders", WatchOptions.default[Order].withCollections("orders", "archived_orders"))(
+  database.watchAs[Order](_)
+)(event => mail(event))
+```
+
+The server does the choosing, so nothing else is sent. `follow` leaves the collection it saves positions in out of the
+stream by itself; otherwise each saved position would be an event to handle and save.
+
+A position is good for as long as the server's oplog reaches back to it. On a collection that is quiet for longer than
+that, `follow` fails with the server's error `286`, `ChangeStreamHistoryLost`. `positions.clear(name)` then starts it
+from now, and what happened in between has to be read from the collection itself.
+
+A name belongs to one consumer at a time and to one stream. Two running under the same name overwrite each other's
+position, and the one that saves last decides what is repeated after a restart. Use another name when you change what
+the stream selects.
+
+With a lease, one replica follows the stream and another takes over when it stops. Try again only after what can pass,
+a lost lease or an unreachable server. A document that does not decode, a missing permission or a history that is gone
+fails the same way every time, so let it out:
+
+```scala
+def mailer(leases: Leases[IO], positions: WatchPositions[IO, S]): IO[Unit] =
+  leases
+    .hold("orders-mailer", pod, 30.seconds)(_ => positions.follow("orders-mailer")(orders.watch(_))(mail))
+    .void
+    .recover { case _: LeaseLost | _: MongoError.Unavailable => () } >>
+    IO.sleep(5.seconds) >> mailer(leases, positions)
+```
+
+The old holder may still handle an event and save its position while the new one is at work, which repeats events but
+skips none. Give what the handler does a key of its own, the event's `_id` for a mail, so that a repeat does nothing.
+
+`WatchPositions[F, S]` is the trait, and `FakeWatchPositions` in the testkit keeps the positions in memory. Hand its
+`follow` any stream of `ChangeEvent`s to test a handler.
 
 ### Testing without a server
 
@@ -2535,8 +2618,8 @@ and `given RsBridge[F, S]` (Reactive-Streams `Publisher` → `F`/`S`):
 | `mongo4s-kyo` | `A < (Async & Abort[Throwable])` | `kyo.Stream` | via `kyo-reactive-streams` |
 | `mongo4s-rapid` | `rapid.Task` | `rapid.Stream` | |
 
-Beyond the members a runtime has to supply, `Effect` carries defaults it may override with its own: `monotonic` and
-`sleep` — the pause between transaction retries. All four backends sleep on the runtime's scheduler rather than a
+Beyond the members a runtime has to supply, `Effect` carries defaults it may override with its own: `monotonic`,
+`sleep` — the pause between transaction retries — and `race`, which `Leases.hold` needs and whose default refuses. All four backends sleep on the runtime's scheduler rather than a
 blocked thread; `cats` and `zio` also read the runtime's clock for `monotonic`, while `kyo` and `rapid` keep the
 default, `System.nanoTime`, which a test clock of theirs does not move.
 
@@ -2618,6 +2701,46 @@ Operations that expect at most one document read two, not the whole cursor — e
 server, so on those the server sends one document and `strictSingleResult` has nothing to catch; it is `distinct` and
 the other single-result publishers that it guards.
 
+### Tracing
+
+The driver reports its operations, commands and transactions to a Micrometer `ObservationRegistry`, and needs no help
+from mongo4s for it. Add `io.micrometer:micrometer-observation`, pass the registry in the settings, and build the
+client with `fromSettings`:
+
+```scala
+MongoClientSettings
+  .builder()
+  .applyConnectionString(ConnectionString(uri))
+  .observabilitySettings(MicrometerObservabilitySettings.builder().observationRegistry(registry).build())
+  .build()
+```
+
+Putting those spans under a span of your own takes more care. The driver asks the registry for the current scope, and
+the registry Micrometer ships keeps it in a thread local, while a fiber changes threads. On `cats` and `zio` a second
+operation inside one span then loses its parent, or is given a span that has already ended. The scope has to live in
+the fiber. On `cats`, run the JVM with `-Dcats.effect.trackFiberContext=true` and back the registry by an `IOLocal`:
+
+```scala
+final class FiberObservationRegistry(scope: ThreadLocal[Observation.Scope]) extends ObservationRegistry:
+  private val config = ObservationRegistry.ObservationConfig()
+
+  def observationConfig(): ObservationRegistry.ObservationConfig   = config
+  def getCurrentObservationScope: Observation.Scope                = scope.get
+  def setCurrentObservationScope(current: Observation.Scope): Unit = scope.set(current)
+  def getCurrentObservation: Observation                           = Option(scope.get).map(_.getCurrentObservation).orNull
+
+val registry: IO[ObservationRegistry] =
+  IOLocal[Observation.Scope](null).map(local => FiberObservationRegistry(local.unsafeThreadLocal()))
+
+def traced[A](registry: ObservationRegistry, name: String)(fa: IO[A]): IO[A] =
+  IO(Observation.start(name, registry)).bracket { observation =>
+    IO(observation.openScope()).bracket(_ => fa)(scope => IO(scope.close()))
+  }(observation => IO(observation.stop()))
+```
+
+An integration test covers this recipe, streams included. There is no such recipe here for `zio`, `kyo` and `rapid`
+yet. On those, spans inside a transaction are still grouped under the transaction's span.
+
 ## Modules
 
 Published for `Scala 3.9 LTS` under `now.sendline`:
@@ -2639,8 +2762,8 @@ Published for `Scala 3.9 LTS` under `now.sendline`:
 | | `mongo4s-zio` | ZIO 2 + `zio-streams` |
 | | `mongo4s-kyo` | kyo 1.0.0-RC7 |
 | | `mongo4s-rapid` | rapid |
-| repositories | `mongo4s-repositories` | `BaseMongoRepository`, `Repository`, `Page`, `Counters`, `Leases` |
-| testkit | `mongo4s-testkit` | `FakeMongoCollection`, `FakeRepository`, `FakeCounters`, `FakeLeases` — in-memory doubles for unit tests |
+| repositories | `mongo4s-repositories` | `BaseMongoRepository`, `Repository`, `Page`, `Counters`, `Leases`, `WatchPositions` |
+| testkit | `mongo4s-testkit` | `FakeMongoCollection`, `FakeRepository`, `FakeCounters`, `FakeLeases`, `FakeWatchPositions` — in-memory doubles for unit tests |
 
 Every module is built with the same Scala version, so there is no longer a subset that a project on an older
 compiler has to do without.
@@ -2672,7 +2795,9 @@ equal elements only, `upsertKeeping` keeps nested fields, a lease that ended can
 a key, a selector, a timeout or a map key that would have meant something else is refused. Methods that threw
 `UnsupportedOperationException` in an implementation of your own are abstract now. It also moves to MongoDB driver
 `5.17.0`, which fixes CVE-2026-141347, and a stream that is cancelled while it waits stops at once on `cats` and no
-longer leaves its cursor open on `kyo`. New are `commandOption`, aggregations on a database, `createView`, pre-images
+longer leaves its cursor open on `kyo`. New are `Leases.hold`, which keeps a lease for as long as a job runs,
+[`WatchPositions`](#following-a-change-stream), which lets a change stream go on where it stopped, a recipe for
+[tracing](#tracing), `commandOption`, aggregations on a database, `createView`, pre-images
 and bucket spans on `createCollection`, and options for building indexes. There was no `6.4.0`. Most calling code
 compiles unchanged; [COMPATIBILITY.md](COMPATIBILITY.md) lists what behaves differently.
 

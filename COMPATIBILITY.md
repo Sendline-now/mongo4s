@@ -48,7 +48,7 @@ if it compiles.
 ### Stops compiling
 
 * A selector such as `_ => other.id` in `Field.of` or `PrimaryKey.of`. Start it from its own parameter.
-* An implementation of your own, until it has the methods that used to throw `UnsupportedOperationException`:
+* An implementation of your own, until it has these methods. All but `race` used to throw `UnsupportedOperationException`:
 
 | Trait | Now abstract |
 | --- | --- |
@@ -56,6 +56,7 @@ if it compiles.
 | `MongoDatabase` | `withTimeout`, `aggregate`, `createView` |
 | `AggregateQuery` | `commandOption` |
 | `RsBridge` | `foldChunks` |
+| `Effect` | `race`, which is new |
 | `Repository` | `updateByKeys`, `updateEach`, `upsertKeeping`, `findOneAndReplace`, `findOneAndDelete` |
 
 A `Repository` that extends `BaseMongoRepository` has all of them.
