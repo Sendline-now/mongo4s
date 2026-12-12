@@ -13,7 +13,7 @@ import mongo4s.internal.{MongoClientImpl, MongoTlsSettings}
 import mongo4s.bson.{BsonDocumentDecoder, DecodeResult}
 import mongo4s.changestream.{ChangeEvent, WatchOptions}
 import mongo4s.results.ClientBulkWriteResult
-import mongo4s.operations.{BulkWriteOptions, ClientWrite, SessionOptions, TransactionOptions}
+import mongo4s.operations.{BulkWriteOptions, ClientWrite, SessionOptions, TimeLimit, TransactionOptions}
 
 trait MongoClient[F[*], S[*]]:
   def getDatabase(name: String): F[MongoDatabase[F, S]]
@@ -62,10 +62,14 @@ trait MongoClient[F[*], S[*]]:
     }
 
   def ping(timeout: FiniteDuration)(using F: Effect[F], rs: RsBridge[F, S]): F[Boolean] =
-    F.handleErrorWith(F.map(pingOrRaise(timeout))(_ => true))(_ => F.pure(false))
+    F.flatMap(F.delay(TimeLimit.orUnlimited(timeout, "a ping's timeout"))) { limit =>
+      F.handleErrorWith(F.map(pingOrRaise(limit))(_ => true))(_ => F.pure(false))
+    }
 
   def pingOrRaise(timeout: FiniteDuration)(using F: Effect[F], rs: RsBridge[F, S]): F[Unit] =
-    F.void(rs.one(underlying.getDatabase(MongoClient.Admin).withTimeout(timeout.toMillis, TimeUnit.MILLISECONDS).runCommand(MongoClient.Ping)))
+    F.flatMap(F.delay(TimeLimit.orUnlimited(timeout, "a ping's timeout"))) { limit =>
+      F.void(rs.one(underlying.getDatabase(MongoClient.Admin).withTimeout(limit.toMillis, TimeUnit.MILLISECONDS).runCommand(MongoClient.Ping)))
+    }
 
   def close: F[Unit]
 

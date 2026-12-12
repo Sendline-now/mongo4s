@@ -120,8 +120,7 @@ trait MongoCollection[F[*], S[*], A]:
 
   def createIndex(index: Index[A])(using session: Option[ClientSession] = None): F[String]
   def createIndexes(indexes: Seq[Index[A]])(using session: Option[ClientSession] = None): F[List[String]]
-  def createIndexesWith(indexes: Seq[Index[A]], options: CreateIndexesOptions)(using session: Option[ClientSession] = None): F[List[String]] =
-    throw UnsupportedOperationException(s"${getClass.getName} does not implement createIndexesWith; the collections mongo4s opens do")
+  def createIndexesWith(indexes: Seq[Index[A]], options: CreateIndexesOptions)(using session: Option[ClientSession] = None): F[List[String]]
 
   def listIndexes(using session: Option[ClientSession] = None): F[List[BsonDocument]]
   def dropIndex(name: String)(using session: Option[ClientSession] = None): F[Unit]
@@ -151,9 +150,7 @@ trait MongoCollection[F[*], S[*], A]:
   def withReadConcern(concern: ReadConcern): MongoCollection[F, S, A]
   def withWriteConcern(concern: WriteConcern): MongoCollection[F, S, A]
   def withReadPreference(preference: ReadPreference): MongoCollection[F, S, A]
-
-  def withTimeout(timeout: FiniteDuration): MongoCollection[F, S, A] =
-    throw UnsupportedOperationException(s"${getClass.getName} does not implement withTimeout; the collections mongo4s opens do")
+  def withTimeout(timeout: FiniteDuration): MongoCollection[F, S, A]
 
   def underlying: RSMongoCollection[BsonDocument]
 

@@ -229,6 +229,17 @@ final class FilterSpec extends AnyWordSpec with Matchers:
     }
   }
 
+  "a map key in a path" should {
+    val totals = Field.of[User](_.totalsByCurrency)
+
+    "be refused when the server would read it as something else" in {
+      List("a.b", ".", "", "$", "$[]", "$inc").foreach { key =>
+        withClue(key)(an[IllegalArgumentException] should be thrownBy totals.at(key))
+      }
+      totals.at("US$").equalTo(1).toBson(FieldNaming.identity).toJson shouldBe """{"totalsByCurrency.US$": 1}"""
+    }
+  }
+
   "PrimaryKey" should {
     "build an equality filter for a compound key" in {
       val pk: PrimaryKey[User, (firstName: String, age: Int)] =

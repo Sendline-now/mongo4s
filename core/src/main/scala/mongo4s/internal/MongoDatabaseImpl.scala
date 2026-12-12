@@ -3,7 +3,7 @@ package mongo4s.internal
 import java.util.concurrent.TimeUnit
 
 import scala.reflect.ClassTag
-import scala.concurrent.duration.{Duration, FiniteDuration}
+import scala.concurrent.duration.FiniteDuration
 
 import org.bson.BsonDocument
 import com.mongodb.{ReadConcern, ReadPreference, WriteConcern}
@@ -12,7 +12,7 @@ import com.mongodb.reactivestreams.client.{ChangeStreamPublisher, ClientSession,
 
 import mongo4s.bson.direct.WireCodec
 import mongo4s.queries.AggregateQuery
-import mongo4s.operations.{CreateCollectionOptions, Stage}
+import mongo4s.operations.{CreateCollectionOptions, Stage, TimeLimit}
 import mongo4s.changestream.{ChangeEvent, WatchOptions}
 import mongo4s.{Effect, MongoCollection, MongoDatabase, RsBridge, Streamable}
 import mongo4s.bson.{BsonDocumentCodec, BsonDocumentDecoder, DecodeResult, FieldNaming}
@@ -36,8 +36,7 @@ private[mongo4s] final class MongoDatabaseImpl[F[*], S[*]](
     MongoDatabaseImpl(underlying.withReadPreference(preference))
 
   override def withTimeout(timeout: FiniteDuration): MongoDatabase[F, S] =
-    require(timeout >= Duration.Zero, s"a timeout cannot be negative, got $timeout")
-    MongoDatabaseImpl(underlying.withTimeout(timeout.toMillis, TimeUnit.MILLISECONDS))
+    MongoDatabaseImpl(underlying.withTimeout(TimeLimit.orUnlimited(timeout, "withTimeout").toMillis, TimeUnit.MILLISECONDS))
 
   def getCollection[A](
       collectionName: String,

@@ -54,6 +54,9 @@ inputs runs nothing; `testOnly *` is what CI uses, and varying the filter (`test
 `scalafmtCheckAll` does not cover `it/` — it is not aggregated — nor the `.sbt` files, which is why the format check
 above names them.
 
+The library supports JDK 17, and its tests run there too, all but those of `kyo`. Point `MONGO4S_TEST_JAVA_HOME` at a
+JDK 17 or 21 and run `sbt "testOnly *"`: the build still runs on JDK 25, and the tests run on the other. CI does both.
+
 To run a single module's tests:
 
 ```bash
@@ -113,8 +116,8 @@ before assuming the default is safe there. If the runtime can't derive a `Tag`-l
 - `it/` and the `*DirectRepositoryItSpec`/`RepositoryItSpec` families run against a real MongoDB
   started via Testcontainers - you need Docker running locally to execute these
   (`sbt "it/testOnly *"`). The Atlas Search specs pull `mongodb/mongodb-atlas-local` (about 700 MB) the first
-  time. On Windows the forks point Testcontainers at `tcp://localhost:2375`, so enable Docker Desktop's "Expose
-  daemon on tcp://localhost:2375 without TLS", or set `DOCKER_HOST` yourself.
+  time. Testcontainers finds Docker by itself, on Windows through Docker Desktop's named pipe; set `DOCKER_HOST` if
+  yours listens elsewhere.
 - New runtime backends or codec bridges should be exercised through the shared spec traits
   (`RepositoryBackendSpec` in `repositories-tests`, `DirectRepositoryItSpec` in `it`) rather than
   one-off tests, so they get the same coverage as every existing backend for free.

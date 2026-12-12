@@ -51,6 +51,41 @@ jobs:
       - name: Binary compatibility
         run: sbt mimaReportBinaryIssues
 
+  older-jdk:
+    name: Test on JDK ${{ matrix.java }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ["17", "21"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            ${{ matrix.java }}
+            25
+
+      - name: Set up sbt
+        uses: sbt/setup-sbt@v1
+
+      - name: Cache sbt
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.sbt
+            ~/.cache/coursier
+          key: ${{ runner.os }}-sbt-${{ hashFiles('**/*.sbt', 'project/**.scala', 'project/build.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-sbt-
+
+      - name: Test
+        run: MONGO4S_TEST_JAVA_HOME="$JAVA_HOME_${{ matrix.java }}_X64" sbt "testOnly *"
+
   forward-compat:
     name: Next Scala release (-source:future)
     runs-on: ubuntu-latest

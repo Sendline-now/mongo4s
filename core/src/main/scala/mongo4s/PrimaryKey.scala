@@ -16,6 +16,9 @@ object PrimaryKey:
   inline def apply[E, K](using instance: PrimaryKey[E, K]): instance.type = instance
 
   def make[E, K](keyOf: E => K, names: List[String], fieldsOf: K => KeyFields): PrimaryKey[E, K] =
+    require(names.nonEmpty, "a primary key names at least one field, or its filter would match every document")
+    requireDistinct(names)
+
     new PrimaryKey[E, K]:
       def key(entity: E): K         = keyOf(entity)
       def fieldNames: List[String]  = names
@@ -36,11 +39,6 @@ object PrimaryKey:
   ): PrimaryKey[E, NamedTuple[N, V]] =
     val names    = constValueTuple[N].toList.map(label => naming(label.asInstanceOf[String]))
     val encoders = summonAll[Tuple.Map[V, BsonEncoder]].toList.asInstanceOf[List[BsonEncoder[Any]]]
-
-    require(
-      names.distinct.length == names.length,
-      s"a primary key cannot name the same field twice, got: ${names.mkString(", ")}",
-    )
 
     val encodeEach = names.zip(encoders)
 
@@ -81,10 +79,7 @@ object PrimaryKey:
     )
 
   @publicInBinary private[mongo4s] def located[E, K](paths: List[FieldPath], keyOf: E => K, encode: K => List[BsonValue]): PrimaryKey[E, K] =
-    require(
-      paths.distinct.length == paths.length,
-      s"a primary key cannot name the same field twice, got: ${paths.map(_.render(FieldNaming.identity)).mkString(", ")}",
-    )
+    requireDistinct(paths.map(_.render(FieldNaming.identity)))
 
     new PrimaryKey[E, K]:
       def key(entity: E): K                  = keyOf(entity)
@@ -95,6 +90,9 @@ object PrimaryKey:
         val named = fieldNames.zip(encode(key))
         KeyFields(named.head, named.tail)
   end located
+
+  private def requireDistinct(names: List[String]): Unit =
+    require(names.distinct.length == names.length, s"a primary key cannot name the same field twice, got: ${names.mkString(", ")}")
 
   extension [E, K](entity: E)(using pk: PrimaryKey[E, K]) def primaryKeyFilter: Filter[E] = pk.eqFilter(pk.key(entity))
 

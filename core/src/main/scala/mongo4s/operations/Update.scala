@@ -7,6 +7,8 @@ import org.bson.{BsonArray, BsonBoolean, BsonDocument, BsonInt32, BsonNull, Bson
 import mongo4s.bson.{BsonEncoder, FieldNaming}
 import mongo4s.{BitwiseOf, ComparableOf, ElementOf, Field, FieldPath, NumericOf}
 
+import scala.jdk.CollectionConverters.given
+
 enum Update[E](val key: String):
   case Set[T](path: FieldPath, value: BsonValue)                   extends Update[T]("$set")
   case SetOnInsert[T](path: FieldPath, value: BsonValue)           extends Update[T]("$setOnInsert")
@@ -186,14 +188,16 @@ object Update:
     case CurrentDate(path, asTimestamp)  =>
       val kind = if asTimestamp then BsonDocument("$type", BsonString("timestamp")) else BsonBoolean(true)
       operator(target, update.key, path.render(naming), kind)
-    case Push(path, value)               => operator(target, update.key, path.render(naming), value)
+    case Push(path, value)               => operator(target, update.key, path.render(naming), element(value))
     case PushEach(path, values, options) => operator(target, update.key, path.render(naming), each(values, options, naming))
-    case Pull(path, value)               => operator(target, update.key, path.render(naming), value)
+    case Pull(path, value)               =>
+      val equal = if Filter.readAsCondition(value) then BsonDocument("$eq", value) else value
+      operator(target, update.key, path.render(naming), equal)
     case PullAll(path, values)           => operator(target, update.key, path.render(naming), values)
     case PullWhere(path, condition)      => operator(target, update.key, path.render(naming), condition.toBson(naming))
     case Pop(path, first)                => operator(target, update.key, path.render(naming), BsonInt32(if first then -1 else 1))
     case Bit(path, operation, mask)      => operator(target, update.key, path.render(naming), BsonDocument(operation, mask))
-    case AddToSet(path, value)           => operator(target, update.key, path.render(naming), value)
+    case AddToSet(path, value)           => operator(target, update.key, path.render(naming), element(value))
     case AddToSetEach(path, vs)          => operator(target, update.key, path.render(naming), each(vs))
     case Combine(updates)                => updates.foreach(write(_, naming, target))
     case Raw(document)                   => document.forEach((name, value) => mergeOperator(target, name, value))
@@ -204,6 +208,11 @@ object Update:
   private val Position  = "$position"
   private val PushSlice = "$slice"
   private val PushSort  = "$sort"
+
+  private def element(value: BsonValue): BsonValue =
+    if value.isDocument && value.asDocument.keySet.asScala.exists(_.startsWith("$"))
+    then each(BsonArray(List(value).asJava))
+    else value
 
   private def each(values: BsonArray): BsonDocument = BsonDocument(Each, values)
 

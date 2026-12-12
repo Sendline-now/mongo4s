@@ -141,6 +141,13 @@ final class OperatorsSpec extends AnyWordSpec, Matchers:
 
       projection.toBson(FieldNaming.identity).toJson shouldBe """{"total": 1, "_id": 0}"""
     }
+
+    "drop an _id included before withoutId, and refuse to be left with nothing to include" in {
+      val id = Field.stored[Order, String]("_id")
+
+      Projection.empty[Order].include(totalField).include(id).withoutId.toBson(FieldNaming.identity).toJson shouldBe """{"total": 1, "_id": 0}"""
+      an[IllegalArgumentException] should be thrownBy Projection.empty[Order].include(id).withoutId.toBson(FieldNaming.identity)
+    }
   }
 
   "$slice" should {

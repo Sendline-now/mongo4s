@@ -3,6 +3,8 @@ package mongo4s
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.matchers.should.Matchers
 
+import org.bson.BsonString
+
 import mongo4s.bson.FieldNaming
 
 import mongo4s.bson.BsonInstances.given
@@ -56,6 +58,43 @@ final class PrimaryKeyOfSpec extends AnyWordSpec, Matchers:
     "refuse a selector that is not a field, and a field named twice" in {
       "PrimaryKey.of[PrimaryKeyOfSpec.Link, Int](_.note.length)" shouldNot typeCheck
       an[IllegalArgumentException] should be thrownBy PrimaryKey.of[Link, String, String](_.provider, _.provider)
+    }
+  }
+
+  "a key definition" should {
+
+    "refuse to name no field, or the same one twice" in {
+      an[IllegalArgumentException] should be thrownBy PrimaryKey.make[Link, String](_.provider, Nil, value => KeyFields.one("provider", BsonString(value)))
+      an[IllegalArgumentException] should be thrownBy
+        PrimaryKey.make[Link, String](_.provider, List("provider", "provider"), value => KeyFields.one("provider", BsonString(value)))
+    }
+
+    "refuse to build a filter from values that do not line up with its fields" in {
+      val short   = PrimaryKey.make[Link, String](_.provider, List("provider", "providerId"), value => KeyFields.one("provider", BsonString(value)))
+      val swapped =
+        PrimaryKey.make[Link, String](_.provider, List("a", "b"), value => KeyFields.of("b" -> BsonString(value), "a" -> BsonString(value)))
+      val nothing = new KeyRef[Link, String]:
+        def fieldNames: List[String]       = Nil
+        def fields(key: String): KeyFields = KeyFields.one("provider", BsonString(key))
+
+      List(short, swapped, nothing).foreach { key =>
+        an[IllegalArgumentException] should be thrownBy key.eqFilter("x")
+        an[IllegalArgumentException] should be thrownBy key.inFilter(List("x", "y"))
+        an[IllegalArgumentException] should be thrownBy key.afterFilter("x")
+      }
+    }
+  }
+
+  "a selector" should {
+
+    "have to start from its own parameter" in {
+      val fixed = link
+
+      fixed.provider shouldBe "dst"
+      "PrimaryKey.of[PrimaryKeyOfSpec.Link, String](_ => fixed.provider)" shouldNot typeCheck
+      "Field.of[PrimaryKeyOfSpec.Link](_ => fixed.provider)" shouldNot typeCheck
+      "Field.of[PrimaryKeyOfSpec.Link](other => fixed.provider)" shouldNot typeCheck
+      "Field.of[PrimaryKeyOfSpec.Link](fixed => fixed.provider)" should compile
     }
   }
 
