@@ -1,5 +1,7 @@
 package mongo4s.rapid
 
+import java.util.concurrent.{CountDownLatch, TimeUnit}
+
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -36,8 +38,24 @@ object RapidBridgeSpec:
           def cancel(): Unit         = ()
       )
 
+  final class IdlePublisher[A](first: A*) extends Publisher[A]:
+    val cancelled: CountDownLatch = CountDownLatch(1)
+    val waiting: CountDownLatch   = CountDownLatch(1)
+
+    def subscribe(subscriber: Subscriber[? >: A]): Unit =
+      var left = first.toList
+      subscriber.onSubscribe(
+        new Subscription:
+          def request(n: Long): Unit =
+            val (now, later) = left.splitAt(n.min(Int.MaxValue.toLong).toInt)
+            left = later
+            now.foreach(subscriber.onNext)
+            if now.size < n then waiting.countDown()
+          def cancel(): Unit         = cancelled.countDown()
+      )
+
 final class RapidBridgeSpec extends AnyWordSpec, Matchers:
-  import RapidBridgeSpec.{ListPublisher, NeverPublisher}
+  import RapidBridgeSpec.{IdlePublisher, ListPublisher, NeverPublisher}
 
   private val bridge = summon[RsBridge[Task, RapidStream]]
   private val effect = summon[Effect[Task]]
@@ -67,6 +85,20 @@ final class RapidBridgeSpec extends AnyWordSpec, Matchers:
       list.sync() shouldBe List(1, 2)
       stream.toList.sync() shouldBe List(1, 2)
       built shouldBe 2
+    }
+  }
+
+  "a rapid stream whose publisher has gone quiet" should {
+    "stop when its fiber is cancelled, rather than at the next element" in {
+      val publisher = IdlePublisher(1)
+      val ended     = CountDownLatch(1)
+      val fiber     = bridge.liveStream(publisher).drain.start.sync()
+
+      fiber.onComplete(_ => ended.countDown())
+      Thread.sleep(100)
+      fiber.cancel.sync()
+
+      (ended.await(5, TimeUnit.SECONDS), publisher.cancelled.await(1, TimeUnit.SECONDS)) shouldBe (true, true)
     }
   }
 

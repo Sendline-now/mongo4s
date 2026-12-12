@@ -4,6 +4,7 @@ import java.util.concurrent.TimeUnit
 
 import com.mongodb.client.model.{IndexModel, IndexOptions, ReturnDocument}
 import com.mongodb.client.model.BulkWriteOptions as DriverBulkWriteOptions
+import com.mongodb.client.model.CreateIndexOptions as DriverCreateIndexOptions
 import com.mongodb.client.model.EstimatedDocumentCountOptions as DriverEstimatedCountOptions
 import com.mongodb.client.model.{CountOptions as DriverCountOptions, DeleteOptions as DriverDeleteOptions}
 import com.mongodb.client.model.{ReplaceOptions as DriverReplaceOptions, UpdateOptions as DriverUpdateOptions}
@@ -166,7 +167,21 @@ private[mongo4s] object DriverOptions:
     driverOptions
   end findOneAndDelete
 
+  def createIndexes(options: CreateIndexesOptions): DriverCreateIndexOptions =
+    val driverOptions = DriverCreateIndexOptions()
+
+    options.maxTime.foreach(value => driverOptions.maxTime(value.toMillis, TimeUnit.MILLISECONDS))
+    options.commitQuorum.foreach(value => driverOptions.commitQuorum(value))
+
+    driverOptions
+  end createIndexes
+
   def index[A](index: Index[A], naming: FieldNaming): IndexOptions =
+    require(
+      (index.geoBits.isEmpty && index.geoBounds.isEmpty) || index.keys.exists(_._2 == Index.Direction.Geo2D),
+      "geo bits and bounds only apply to a 2d index — the server drops them from any other without saying so",
+    )
+
     val options = IndexOptions().unique(index.unique).sparse(index.sparse).hidden(index.hidden)
 
     index.name.foreach(options.name)
@@ -177,6 +192,8 @@ private[mongo4s] object DriverOptions:
     index.weightsToBson(naming).foreach(options.weights)
     index.defaultLanguage.foreach(options.defaultLanguage)
     index.languageOverride.foreach(path => options.languageOverride(path.render(naming)))
+    index.geoBits.foreach(bits => options.bits(bits))
+    index.geoBounds.foreach((min, max) => options.min(min).max(max))
 
     options
   end index

@@ -62,10 +62,10 @@ third-party codec library, nothing beyond `mongo4s-core`, which brings it in:
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "mongo4s-cats"           % "6.3.0", // mongo4s-core + cats-effect integration
-  "now.sendline" %% "mongo4s-bson-direct"    % "6.3.0", // ast-free bson codecs
-  "now.sendline" %% "mongo4s-bson-cats-data" % "6.3.0", // if you need NonEmptyList etc. codec instances
-  "now.sendline" %% "mongo4s-repositories"   % "6.3.0", // if you need auto-generated CRUD repository ops for your model
+  "now.sendline" %% "mongo4s-cats"           % "6.4.0", // mongo4s-core + cats-effect integration
+  "now.sendline" %% "mongo4s-bson-direct"    % "6.4.0", // ast-free bson codecs
+  "now.sendline" %% "mongo4s-bson-cats-data" % "6.4.0", // if you need NonEmptyList etc. codec instances
+  "now.sendline" %% "mongo4s-repositories"   % "6.4.0", // if you need auto-generated CRUD repository ops for your model
 )
 ```
 
@@ -551,7 +551,8 @@ collection.findOneAndUpdate(filter, update, FindOneAndUpdateOptions.upsert[User]
 ```
 
 They carry `collation`, `hint`, `maxTime` and `comment` as well, and the update and replace ones
-`bypassDocumentValidation`, the same as the plain writes.
+`bypassDocumentValidation`, the same as the plain writes. One that runs past its `maxTime` fails with
+`MongoError.ExecutionTimeout` and changes nothing.
 
 An update that would produce no operators throws instead of sending `{}` — MongoDB rejects it, and failing at the
 call site beats a write that silently does nothing.
@@ -622,6 +623,18 @@ takes `let` variables for its `$expr`, `allowDiskUse`, `noCursorTimeout`, and th
 `allowDiskUse`, `let`, `maxAwaitTime` and `bypassDocumentValidation` — the last for a `$out` or `$merge` into a
 validated collection — and `distinct` takes `collation`, `hint`, `comment`, `maxTime` and `batchSize`.
 `estimatedCount` takes an `EstimatedCountOptions` with `maxTime` and `comment`.
+
+`aggregate` also takes `commandOption(name, value)`, which sets a field of the `aggregate` command that has no method
+of its own, so a new server option does not have to wait for a release. MongoDB 8.2's `rawData`, for one, reads a time
+series collection's buckets as they are stored:
+
+```scala
+measurements.aggregate[BsonDocument](Nil).commandOption("rawData", BsonBoolean(true)).all
+```
+
+The last value given for a name wins. The driver keeps some names for itself, such as `cursor`, `explain` and
+`maxTimeMS`, and refuses them in `F`. A name the server does not know comes back as its error. For a field that has a
+method here, use the method.
 
 A tailable cursor on a capped collection stays open after the last document and delivers each one written after it,
 the way a log is tailed:
@@ -1384,6 +1397,13 @@ It is worth reaching for when the pipeline returns *a lot*. Measured against a r
 bridged path over ten thousand documents and indistinguishable from it over ten, where the round trip is all there is
 — see [BENCHMARKS.md](BENCHMARKS.md#aggregation-through-a-cursor--real-mongodb).
 
+A pipeline that starts from no collection runs on the database: `$documents`, or `$currentOp` on `admin`. Its first
+stage is raw, and the rest are the usual ones, rendered as written unless you pass a `FieldNaming`:
+
+```scala
+admin.aggregate[BsonDocument](Seq(Stage.raw[BsonDocument](BsonDocument.parse("""{"$currentOp": {"allUsers": true}}""")))).all
+```
+
 ### Indexes
 
 `Index[E]` is built from the same field selectors, and carries the options MongoDB attaches to an index:
@@ -1406,6 +1426,7 @@ collection.listIndexes // F[List[BsonDocument]], as the server reports them
 collection.dropIndex("name_age")
 
 collection.createIndexes(List(Index.ascending(nameField), Index.descending(ageField))) // one command
+collection.createIndexesWith(List(Index.hashed(idField)), CreateIndexesOptions.default.withMaxTime(10.minutes))
 collection.dropIndexes // every index but the one on _id
 ```
 
@@ -1414,7 +1435,9 @@ replaces the first in direction *and* position, so it moves to the end:
 `Index.ascending(a).ascending(b).descending(a)` is `{b: 1, a: -1}`, which serves queries on `b`, not on `a`. A `Sort`
 reads its fields the same way. `createIndex` returns the name the server gave it, and is idempotent, so it's safe on
 every start. `createIndexes` builds several in one command and returns their names in the order given; the server
-builds them together, so if one cannot be built, none is.
+builds them together, so if one cannot be built, none is. `createIndexesWith` does the same under a
+`CreateIndexesOptions`: `withMaxTime` gives up on a build that takes too long, and `withCommitQuorum` says how many
+members of the replica set have to finish it before it counts as built.
 
 A wildcard index needs no API of its own: `$**` is an ordinary stored path, so `Field.stored` builds it and the
 collection's `FieldNaming` leaves it alone. `withWildcardProjection` narrows which fields such an index covers, and
@@ -1431,6 +1454,10 @@ collection.createIndex(Index.ascending(expiresAtField).expiringAtFieldTime)
 A text index weighs its fields with `withWeight` — a match in a field of weight 10 scores ten times one of weight 1 — and
 `withDefaultLanguage` and `withLanguageOverride` choose the stemming language, the second from a field of each
 document.
+
+A `geo2D` index takes `withGeoBits`, the precision of its hash from 1 to 32, and `withGeoBounds(min, max)` for
+coordinates that are not longitude and latitude. The server drops both from an index of any other kind without saying
+so, so mongo4s refuses them there, in `F`.
 
 A partial index takes the filter operators the server accepts there: equality, the comparisons, `$in`, `exists`,
 `hasType`, `$and` and `$or`. Negations are not among them — and `!f` renders as `$nor`, so `Index.where(!f)` is one
@@ -1510,6 +1537,7 @@ database.createCollection(
 
 database.createCollection("people", CreateCollectionOptions.default.withValidator(jsonSchema))
 database.createCollection("orders", CreateCollectionOptions.default.withClusteredIndex(ClusteredIndex.onId))
+database.createCollection("accounts", CreateCollectionOptions.default.withPreAndPostImages)
 ```
 
 `withCapped` takes the size because the server rejects a capped collection without one — there is no way to spell a
@@ -1518,8 +1546,28 @@ broken request here. Two combinations the server accepts and then quietly ignore
 Sub-second `expiringAfter` is refused for the same reason it is on an index — the server stores whole seconds, and
 truncating to zero means "expire immediately".
 
+A time series groups its measurements into buckets. `withGranularity` picks one of the server's three presets;
+`withBucketSpan(5.minutes)` sets the span itself, in whole seconds, and stands in place of a granularity. MongoDB has
+two fields for it that must hold the same number, so one method sets both.
+
+`withPreAndPostImages` keeps the document as it was before and after each change, for a change stream that asks for
+`withFullDocumentBeforeChange`. On a collection that already exists, `collMod` turns them on:
+`database.runCommand(BsonDocument.parse("""{"collMod": "accounts", "changeStreamPreAndPostImages": {"enabled": true}}"""))`.
+
 `ClusteredIndex.onId` is the only clustered key offered because `_id` is the only one the server clusters on today.
 Anything else this API does not model is still reachable through `database.runCommand`.
+
+`createView` stores a pipeline under a name of its own. A view opens as a collection and reads like one; writing to it
+fails. The pipeline is typed against the collection the view reads and rendered through its naming, and the last
+argument is a collation for the view:
+
+```scala
+for
+  _      <- database.createView("adults", users, Seq(Stage.matching(ageField.gte(18))))
+  adults <- database.getCollection[User]("adults")
+  found  <- adults.find().all
+yield found
+```
 
 `renameCollection` moves a collection to a new name in the same database. It refuses to replace an existing
 collection unless `dropTarget` says to, and the handle it was called on keeps pointing at the old name — now empty —
@@ -1587,7 +1635,7 @@ WatchOptions.default[User].startingAt(timestamp)
 `fullDocument` defaults to `UPDATE_LOOKUP`, not the server's own default — MongoDB fills the document in only for
 inserts and replaces, which leaves the most common question ("what does this document look like now?") unanswered on
 updates. It is always `None` for deletes; there is no document left to look up. `fullDocumentBeforeChange` needs
-pre-images enabled on the collection.
+pre-images enabled on the collection, which `CreateCollectionOptions.withPreAndPostImages` does.
 
 `resumeToken` is on every event so a consumer that dies mid-stream can restart from just after the last event it
 actually handled, rather than from now:
@@ -1604,6 +1652,12 @@ carrying both `resumeAfter` and `startAfter`.
 `withExpandedEvents` is the driver's `showExpandedEvents`: DDL events — `createIndexes`, `drop`, `rename` and the
 rest — are reported alongside the document ones. It needs MongoDB 6.0, so the flag is sent only when you ask for it
 rather than as a default an older server would reject.
+
+`withComment` marks the stream in the server's logs, its profiler and `$currentOp`. `withCollation` decides how the
+stream's own pipeline compares strings.
+
+`withCommandOption(name, value)` sets a field of the underlying `aggregate` command that `WatchOptions` has no method
+for, as [`commandOption`](#queries) does on an aggregation.
 
 `clusterTime` and `wallTime` answer different questions: the first is the logical timestamp the change is ordered
 by, the second is the server's wall clock when it was applied — useful for lag, useless for ordering. `splitEvent`
@@ -1623,7 +1677,8 @@ val insertsOnly = WatchOptions
 collection.watch(insertsOnly)
 ```
 
-A change stream never completes on its own — take from it, or interrupt it. A document that does not decode ends it
+A change stream never completes on its own — take from it, or interrupt it. Interrupting one stops it at once, with
+nothing arriving, and closes its cursor on the server, on all four runtimes. A document that does not decode ends it
 with an error; `watchAttempting` — `watchAsAttempting` at the client and database level — reports the failure and
 carries on instead, which is what you want for a long-lived subscription. Its elements are
 `ChangeEvent[DecodeResult[A]]`: the failure is on the document, and the event around it — resume token included —
@@ -2321,7 +2376,7 @@ clock you can move.
 ### Testing without a server
 
 For unit tests, `FakeMongoCollection` (in `mongo4s-testkit`, a published module — add it as
-`"now.sendline" %% "mongo4s-testkit" % "6.3.0" % Test`) implements `MongoCollection` in memory. The exact same
+`"now.sendline" %% "mongo4s-testkit" % "6.4.0" % Test`) implements `MongoCollection` in memory. The exact same
 `Filter`/`Update`/`Field` AST the real driver interprets is interpreted against an in-memory buffer instead, so
 repository logic is testable without a running MongoDB.
 
@@ -2396,7 +2451,7 @@ Everything else fails with `UnsupportedOperationException` naming what was asked
 wrong — a fake that lies is worse than no fake. The failure is raised where the real operation would fail — in `F`,
 or in the stream — so `attempt` sees it. That includes `watch`, `explain`, `renameCollection` — the fake
 holds a single namespace, with nowhere to move it — a write for the client-level `bulkWrite`, for the same reason,
-`$text` and ranking by `$meta textScore`, every [aggregation expression](#aggregation-expressions) and so `$expr`,
+`$text` and ranking by `$meta textScore`, an aggregation's `commandOption`, every [aggregation expression](#aggregation-expressions) and so `$expr`,
 Atlas Search's indexes and stages, a tailable cursor, `$jsonSchema`, the geospatial operators, `Filter.Raw`, `Stage.Raw`, `Update.Raw`, a pipeline update, a
 collation anywhere it is accepted, an update carrying `arrayFilters`, a unique index over an array field, every
 aggregation stage outside the list above, `$median` and `$percentile`, whose `approximate` method only the server
@@ -2455,7 +2510,7 @@ and `given RsBridge[F, S]` (Reactive-Streams `Publisher` → `F`/`S`):
 
 | Module | Effect | Stream | Notes |
 | --- | --- | --- | --- |
-| `mongo4s-cats` | any `F` with `cats.effect.kernel.Async` | `fs2.Stream` | via `fs2.interop.reactivestreams` |
+| `mongo4s-cats` | any `F` with `cats.effect.kernel.Async` | `fs2.Stream` | |
 | `mongo4s-zio` | `zio.Task` | `zio.stream.ZStream` | via `zio-interop-reactivestreams` |
 | `mongo4s-kyo` | `A < (Async & Abort[Throwable])` | `kyo.Stream` | via `kyo-reactive-streams` |
 | `mongo4s-rapid` | `rapid.Task` | `rapid.Stream` | |
@@ -2548,7 +2603,7 @@ the other single-result publishers that it guards.
 Published for `Scala 3.9 LTS` under `now.sendline`:
 
 ```scala
-"now.sendline" %% "mongo4s-<module>" % "6.3.0"
+"now.sendline" %% "mongo4s-<module>" % "6.4.0"
 ```
 
 | | Module | Notes |
@@ -2590,6 +2645,12 @@ still `mongo4s`, and MiMa checks it against `org.mongo4s` `5.0.0` and `5.1.1`. S
 version is moved to `now.sendline` by Maven and by sbt. The repository is
 [sendline-now/mongo4s](https://github.com/sendline-now/mongo4s), and the site is
 [oss.sendline.now/mongo4s](https://oss.sendline.now/mongo4s/).
+
+`6.4.0` moves to MongoDB driver `5.17.0`, which fixes CVE-2026-141347 and makes the server enforce `maxTime` on
+`findOneAndUpdate`, `findOneAndReplace` and `findOneAndDelete`. A stream that is cancelled while it waits now stops at
+once on `cats` and no longer leaves its cursor open on `kyo`. New are `commandOption`, aggregations on a database,
+`createView`, pre-images and bucket spans on `createCollection`, and options for building indexes. It is binary compatible with every `6.x` release before it; see [COMPATIBILITY.md](COMPATIBILITY.md) for what
+the `maxTime` change means for code that already sets one.
 
 `6.3.0` adds [leases](#leases), `insertAll` for writing a stream in chunks, and mutual TLS from mounted files
 (`fromConnectionStringWithMutualTls`, with `MongoTls.mutual`). It is binary compatible with `6.0.0`, `6.1.0` and

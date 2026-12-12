@@ -1,6 +1,6 @@
 package mongo4s.it.watch
 
-import zio.{Runtime, Task, Unsafe}
+import zio.{Duration, Runtime, Task, Unsafe, ZIO}
 
 import mongo4s.zio.ZioStream
 import mongo4s.changestream.ChangeEvent
@@ -21,3 +21,12 @@ final class ZioRuntimeWatchItSpec extends RuntimeWatchItSpec[Task, ZioStream]:
 
   protected def takeEvents(stream: ZioStream[ChangeEvent[Person]], n: Int): List[ChangeEvent[Person]] =
     run(stream.take(n.toLong).runCollect.map(_.toList))
+
+  protected def stopsWhenCancelled(stream: ZioStream[ChangeEvent[Person]], whileRunning: => Unit): Boolean =
+    run(
+      for
+        fiber   <- stream.runDrain.fork
+        _       <- ZIO.attemptBlocking(whileRunning)
+        stopped <- fiber.interrupt.disconnect.timeout(Duration.fromSeconds(10))
+      yield stopped.isDefined
+    )

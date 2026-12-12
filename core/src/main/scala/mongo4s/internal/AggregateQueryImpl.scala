@@ -2,7 +2,7 @@ package mongo4s.internal
 
 import scala.concurrent.duration.FiniteDuration
 
-import org.bson.BsonDocument
+import org.bson.{BsonDocument, BsonValue}
 import org.reactivestreams.Publisher
 import com.mongodb.ExplainVerbosity
 import com.mongodb.client.model.Collation
@@ -16,7 +16,7 @@ import mongo4s.queries.{AggregateQuery, DecodeAttempts}
 import scala.jdk.CollectionConverters.given
 
 private[mongo4s] final class AggregateQueryImpl[F[*], S[*], A](
-    collection: RSMongoCollection[BsonDocument],
+    source: AggregateQueryImpl.Source,
     pipeline: Seq[Stage[?]],
     naming: FieldNaming,
     decoder: BsonDocumentDecoder[A],
@@ -36,7 +36,10 @@ private[mongo4s] final class AggregateQueryImpl[F[*], S[*], A](
   def let(variables: BsonDocument): AggregateQuery[F, S, A]             = copy(options = options.withLet(variables))
   def maxAwaitTime(duration: FiniteDuration): AggregateQuery[F, S, A]   = copy(options = options.withMaxAwaitTime(duration))
   def bypassDocumentValidation(value: Boolean): AggregateQuery[F, S, A] = copy(options = options.withBypassDocumentValidation(value))
-  def explain(verbosity: ExplainVerbosity): F[BsonDocument]             =
+
+  override def commandOption(name: String, value: BsonValue): AggregateQuery[F, S, A] = copy(options = options.withCommandOption(name, value))
+
+  def explain(verbosity: ExplainVerbosity): F[BsonDocument] =
     rs.one(documents(limited = false).explain(classOf[BsonDocument], verbosity))
 
   def first: F[Option[A]]                  = rs.option(publisher(limited = true))
@@ -55,12 +58,7 @@ private[mongo4s] final class AggregateQueryImpl[F[*], S[*], A](
   private def documents(limited: Boolean): AggregatePublisher[BsonDocument] =
     val stages = AggregateQueryImpl.render(pipeline, naming, limited)
 
-    val base: AggregatePublisher[BsonDocument] =
-      session match
-        case Some(s) => collection.aggregate(s, stages.asJava, classOf[BsonDocument])
-        case None    => collection.aggregate(stages.asJava, classOf[BsonDocument])
-
-    var aggregate = base
+    var aggregate = source(session, stages.asJava)
     allowDiskUse.foreach(allow => aggregate = aggregate.allowDiskUse(allow))
     options.hint.foreach(keys => aggregate = aggregate.hint(keys))
     options.collation.foreach(value => aggregate = aggregate.collation(value))
@@ -70,6 +68,7 @@ private[mongo4s] final class AggregateQueryImpl[F[*], S[*], A](
     options.let.foreach(value => aggregate = aggregate.let(value))
     options.maxAwaitTimeMillis.foreach(millis => aggregate = aggregate.maxAwaitTime(millis, QueryOptions.MillisUnit))
     options.bypassDocumentValidation.foreach(value => aggregate = aggregate.bypassDocumentValidation(value))
+    options.commandOptions.foreach((name, value) => aggregate = aggregate.commandOption(name, value))
 
     aggregate
   end documents
@@ -78,9 +77,15 @@ private[mongo4s] final class AggregateQueryImpl[F[*], S[*], A](
       allowDiskUse: Option[Boolean] = allowDiskUse,
       options: QueryOptions = options,
   ): AggregateQueryImpl[F, S, A] =
-    AggregateQueryImpl(collection, pipeline, naming, decoder, allowDiskUse, session, options)
+    AggregateQueryImpl(source, pipeline, naming, decoder, allowDiskUse, session, options)
 
 private[mongo4s] object AggregateQueryImpl:
+  type Source = (Option[ClientSession], java.util.List[BsonDocument]) => AggregatePublisher[BsonDocument]
+
+  def over(collection: RSMongoCollection[BsonDocument]): Source =
+    case (Some(session), stages) => collection.aggregate(session, stages, classOf[BsonDocument])
+    case (None, stages)          => collection.aggregate(stages, classOf[BsonDocument])
+
   private val TerminalStages = Set("$out", "$merge")
 
   private[internal] def render(pipeline: Seq[Stage[?]], naming: FieldNaming, limited: Boolean): Seq[BsonDocument] =

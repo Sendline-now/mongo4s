@@ -13,6 +13,23 @@
   `build.sbt`, so nothing is waived silently. A major release — `3.0.0`, `4.0.0`, `5.0.0` — has no such exceptions: its
   migration guide below is what the major version covers.
 
+## Upgrading from 6.3.0 to 6.4.0
+
+Binary compatible: MiMa checks `6.4.0` against `6.0.0`, `6.1.0`, `6.2.0` and `6.3.0` and finds nothing. Nothing has to
+change in calling code, but a limit you already set may start to apply:
+
+* **`withMaxTime` on `FindOneAndUpdateOptions`, `FindOneAndReplaceOptions` and `FindOneAndDeleteOptions` now works.**
+  Before `6.4.0` the driver dropped it and the operation ran to the end. An operation slower than its limit now fails
+  with `MongoError.ExecutionTimeout` and changes nothing. If you set a limit there, check that it is one you want.
+* **The fake refuses a `collation` on a query when the query runs.** A test that expected
+  `fake.find().collation(value)` itself to throw has to run the query.
+
+The MongoDB driver moves from `5.15.0` to `5.17.0`. A build that pins `org.mongodb` jars of its own should pin `5.17.0`
+or later: the fixes for CVE-2026-141347 and for `maxTime` came in `5.16.0`, and calling `commandOption` on a driver
+older than `5.17.0` is a `NoSuchMethodError`. `AggregateQuery` gains `commandOption`, `MongoCollection` gains
+`createIndexesWith`, and `MongoDatabase` gains `aggregate` and `createView`. Each carries a body that refuses, so an
+implementation of your own keeps compiling.
+
 ## Upgrading from 6.2.0 to 6.3.0
 
 Binary compatible: MiMa checks `6.3.0` against `6.0.0`, `6.1.0` and `6.2.0` and finds nothing. Nothing to change in

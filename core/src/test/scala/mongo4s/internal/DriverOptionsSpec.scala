@@ -1,13 +1,18 @@
 package mongo4s.internal
 
+import java.util.concurrent.TimeUnit
+
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.matchers.should.Matchers
 
+import com.mongodb.CreateIndexCommitQuorum
 import org.bson.{BsonDocument, BsonInt32, BsonString}
 
 import mongo4s.Field
 import mongo4s.operations.*
 import mongo4s.bson.FieldNaming
+
+import scala.concurrent.duration.given
 
 object DriverOptionsSpec:
   final case class Order(itemCount: Int)
@@ -53,6 +58,37 @@ final class DriverOptionsSpec extends AnyWordSpec, Matchers:
     "refuse a sort on updateMany, which would otherwise be dropped" in {
       an[IllegalArgumentException] should be thrownBy
         DriverOptions.updateMany(UpdateOptions.default.withSort(Sort.asc(itemCount)), FieldNaming.identity)
+    }
+  }
+
+  "a time series bucket span" should {
+    "be a whole number of seconds, since the server stores one" in {
+      an[IllegalArgumentException] should be thrownBy TimeSeries.on("at").withBucketSpan(1500.millis)
+      an[IllegalArgumentException] should be thrownBy TimeSeries.on("at").withBucketSpan(0.seconds)
+      TimeSeries.on("at").withBucketSpan(90.seconds).toDriver.getBucketRounding(TimeUnit.SECONDS) shouldBe 90L
+    }
+  }
+
+  "2d index options" should {
+    "be refused on an index that is not 2d, where the server drops them" in {
+      val flat = Index.geo2D(itemCount).withGeoBits(20).withGeoBounds(-5, 5)
+
+      DriverOptions.index(flat, FieldNaming.identity).getBits shouldBe 20
+      an[IllegalArgumentException] should be thrownBy DriverOptions.index(Index.ascending(itemCount).withGeoBits(20), FieldNaming.identity)
+      an[IllegalArgumentException] should be thrownBy DriverOptions.index(Index.geo2DSphere(itemCount).withGeoBounds(0, 5), FieldNaming.identity)
+    }
+
+    "be checked where they are written" in {
+      an[IllegalArgumentException] should be thrownBy Index.geo2D(itemCount).withGeoBits(33)
+      an[IllegalArgumentException] should be thrownBy Index.geo2D(itemCount).withGeoBounds(5, 5)
+    }
+  }
+
+  "create indexes options" should {
+    "carry a time limit and a commit quorum" in {
+      val options = DriverOptions.createIndexes(CreateIndexesOptions.default.withMaxTime(2.seconds).withCommitQuorum(CreateIndexCommitQuorum.MAJORITY))
+
+      (options.getMaxTime(TimeUnit.MILLISECONDS), options.getCommitQuorum) shouldBe (2000L, CreateIndexCommitQuorum.MAJORITY)
     }
   }
 

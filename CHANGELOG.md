@@ -8,6 +8,48 @@ Notable changes per release. Breaking changes and how to migrate are in
 This file starts at `2.0.0`. `1.0.0` was released without one, and `1.1.0` was never published — its changes are
 part of `2.0.0` below.
 
+## 6.4.0
+
+Binary compatible with `6.0.0`, `6.1.0`, `6.2.0` and `6.3.0`, checked by MiMa.
+
+### Added
+
+- **`AggregateQuery.commandOption(name, value)`** and **`WatchOptions.withCommandOption(name, value)`** set a field of
+  the `aggregate` command that has no method of its own. A name the driver keeps for itself is refused in `F`, and the
+  testkit's fake refuses all of them, since it cannot know what one does to the answer.
+- **`MongoDatabase.aggregate`** runs a pipeline that starts from no collection, such as `$documents` or `$currentOp`.
+- **`MongoDatabase.createView(name, on, pipeline, collation)`** stores a typed pipeline over a collection as a view.
+- **`CreateCollectionOptions.withPreAndPostImages`** turns on the images that
+  `WatchOptions.withFullDocumentBeforeChange` reads. Until now that took a `runCommand`.
+- **`TimeSeries.withBucketSpan`** sets how long a time series bucket spans.
+- **`WatchOptions.withComment` and `withCollation`.**
+- **`MongoCollection.createIndexesWith(indexes, options)`**, whose `CreateIndexesOptions` carries a `maxTime` and a
+  commit quorum, and **`Index.withGeoBits` and `withGeoBounds`** for a 2d index. The server drops those two from an
+  index of any other kind, so they are refused there.
+
+The new methods on `AggregateQuery`, `MongoCollection` and `MongoDatabase` carry a body that refuses, so an
+implementation of your own keeps compiling.
+
+### Changed
+
+- MongoDB driver `5.17.0`, from `5.15.0`. It fixes CVE-2026-141347, remote code execution through the class names that
+  the driver's POJO codecs read from a document. mongo4s does not register those codecs; the exposure is in an
+  application that adds `PojoCodecProvider` to its own settings.
+
+### Fixed
+
+- **On `cats`, a stream that is cancelled while it waits for an element stops at once.** `cancel`, `timeout` and
+  `interruptWhen` used to wait for the next element, so a change stream with nothing to report could not be stopped,
+  and a `find(...).stream` could not be stopped before the server answered. fs2's bridge waits in a way that cannot be
+  cancelled; `mongo4s-cats` reads the publisher through a subscriber of its own now.
+- **On `kyo`, a stream that is interrupted while it waits cancels its subscription.** kyo's bridge left it running, and
+  with it the cursor on the server.
+- **`maxTime` on `findOneAndUpdate`, `findOneAndReplace` and `findOneAndDelete` is enforced.** Driver `5.15.0` dropped
+  it, so an operation ran to the end however long it took. Now it fails with `MongoError.ExecutionTimeout`. See
+  [COMPATIBILITY.md](COMPATIBILITY.md).
+- **The fake refuses a `collation` on `find`, `aggregate` and `distinct` in `F`**, where the query would run, as it
+  documents, rather than throwing where the query is written.
+
 ## 6.3.0
 
 Binary compatible with `6.0.0`, `6.1.0` and `6.2.0`, checked by MiMa.

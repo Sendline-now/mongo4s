@@ -7,7 +7,7 @@ import kyo.Sync
 import kyo.interop.reactivestreams.fromPublisher
 import org.reactivestreams.Publisher
 
-import mongo4s.internal.{PublisherCollector, RsBridgeSupport}
+import mongo4s.internal.{CancellablePublisher, PublisherCollector, RsBridgeSupport}
 import mongo4s.{Effect, RsBridge, RsBridgeConfig, RsBridgeError, Streamable}
 
 trait KyoBridgeInstance:
@@ -70,9 +70,14 @@ trait KyoBridgeInstance:
       given Tag[Emit[Chunk[A]]] = streamable.emitTag
       given Tag[Poll[Chunk[A]]] = streamable.pollTag
 
-      Stream
-        .unwrap(Sync.defer(Abort.catching[Throwable](fromPublisher(RsBridgeSupport.translating(publisher), config.bufferSize))))
-        .handle(Scope.run)
+      val opened = Sync.defer {
+        Abort.catching[Throwable] {
+          val source = CancellablePublisher(RsBridgeSupport.translating(publisher))
+          Scope.ensure(Sync.defer(source.cancel())).andThen(fromPublisher(source, config.bufferSize))
+        }
+      }
+
+      Stream.unwrap(opened).handle(Scope.run)
     end stream
 
     override def foldChunks[A, B](elements: KStream[A], chunkSize: Int, initial: B)(step: (B, List[A]) => KIO[B])(using Effect[KIO], Streamable[KStream, A]): KIO[B] =

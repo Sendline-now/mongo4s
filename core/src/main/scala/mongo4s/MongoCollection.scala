@@ -120,6 +120,9 @@ trait MongoCollection[F[*], S[*], A]:
 
   def createIndex(index: Index[A])(using session: Option[ClientSession] = None): F[String]
   def createIndexes(indexes: Seq[Index[A]])(using session: Option[ClientSession] = None): F[List[String]]
+  def createIndexesWith(indexes: Seq[Index[A]], options: CreateIndexesOptions)(using session: Option[ClientSession] = None): F[List[String]] =
+    throw UnsupportedOperationException(s"${getClass.getName} does not implement createIndexesWith; the collections mongo4s opens do")
+
   def listIndexes(using session: Option[ClientSession] = None): F[List[BsonDocument]]
   def dropIndex(name: String)(using session: Option[ClientSession] = None): F[Unit]
 

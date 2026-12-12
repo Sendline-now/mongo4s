@@ -228,7 +228,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
       decoder: BsonDocumentDecoder[B],
   ): AggregateQuery[F, S, B] =
     AggregateQueryImpl(
-      collection = underlying,
+      source = AggregateQueryImpl.over(underlying),
       pipeline = pipeline,
       naming = naming,
       decoder = decoder,
@@ -265,15 +265,19 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
     }
 
   def createIndexes(indexes: Seq[Index[A]])(using session: Option[ClientSession]): F[List[String]] =
+    createIndexesWith(indexes, CreateIndexesOptions.default)
+
+  override def createIndexesWith(indexes: Seq[Index[A]], options: CreateIndexesOptions)(using session: Option[ClientSession]): F[List[String]] =
     if indexes.isEmpty
     then F.pure(Nil)
     else
       F.suspend {
-        val models = indexes.iterator.map(DriverOptions.indexModel(_, naming)).toList.asJava
+        val models        = indexes.iterator.map(DriverOptions.indexModel(_, naming)).toList.asJava
+        val driverOptions = DriverOptions.createIndexes(options)
 
         val publisher = session match
-          case Some(s) => underlying.createIndexes(s, models)
-          case None    => underlying.createIndexes(models)
+          case Some(s) => underlying.createIndexes(s, models, driverOptions)
+          case None    => underlying.createIndexes(models, driverOptions)
 
         rs.list(publisher)
       }

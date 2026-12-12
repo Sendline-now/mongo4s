@@ -39,8 +39,24 @@ object KyoBridgeSpec:
           def cancel(): Unit         = ()
       )
 
+  final class IdlePublisher[A](first: A*) extends Publisher[A]:
+    val cancelled: CountDownLatch = CountDownLatch(1)
+    val waiting: CountDownLatch   = CountDownLatch(1)
+
+    def subscribe(subscriber: Subscriber[? >: A]): Unit =
+      var left = first.toList
+      subscriber.onSubscribe(
+        new Subscription:
+          def request(n: Long): Unit =
+            val (now, later) = left.splitAt(n.min(Int.MaxValue.toLong).toInt)
+            left = later
+            now.foreach(subscriber.onNext)
+            if now.size < n then waiting.countDown()
+          def cancel(): Unit         = cancelled.countDown()
+      )
+
 final class KyoBridgeSpec extends AnyWordSpec, Matchers:
-  import KyoBridgeSpec.{ListPublisher, NeverPublisher}
+  import KyoBridgeSpec.{IdlePublisher, ListPublisher, NeverPublisher}
 
   private val bridge = summon[RsBridge[KIO, KStream]]
   private val effect = summon[Effect[KIO]]
@@ -91,6 +107,22 @@ final class KyoBridgeSpec extends AnyWordSpec, Matchers:
       run(Abort.run[Throwable](stream.run)) match
         case Result.Failure(error) => error.getMessage shouldBe "no publisher"
         case other                 => fail(s"expected a failure in the stream, got $other")
+    }
+  }
+
+  "a kyo stream whose publisher has gone quiet" should {
+    "stop when its fiber is interrupted, rather than at the next element" in {
+      val publisher = IdlePublisher(1)
+
+      run(
+        for
+          fiber <- Fiber.initUnscoped(bridge.liveStream(publisher).run)
+          _     <- Async.sleep(Duration.fromScala(100.millis))
+          _     <- fiber.interrupt
+        yield ()
+      )
+
+      publisher.cancelled.await(5, TimeUnit.SECONDS) shouldBe true
     }
   }
 

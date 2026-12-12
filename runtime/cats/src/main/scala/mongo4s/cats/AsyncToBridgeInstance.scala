@@ -3,7 +3,6 @@ package mongo4s.cats
 import fs2.Stream
 import cats.effect.kernel.Async
 import org.reactivestreams.Publisher
-import fs2.interop.reactivestreams.fromPublisher
 
 import mongo4s.internal.{PublisherCollector, RsBridgeSupport}
 import mongo4s.{Effect, RsBridge, RsBridgeConfig, RsBridgeError, Streamable}
@@ -23,12 +22,12 @@ trait AsyncToBridgeInstance:
     def stream[A](publisher: => Publisher[A])(using Streamable[CatsStream[F], A]): Stream[F, A] =
       Stream
         .eval(source(publisher))
-        .flatMap(fromPublisher[F, A](_, config.bufferSize))
+        .flatMap(ChunkSubscriber.stream(_, config.bufferSize))
 
     override def liveStream[A](publisher: => Publisher[A])(using Streamable[CatsStream[F], A]): Stream[F, A] =
       Stream
         .eval(source(publisher))
-        .flatMap(fromPublisher[F, A](_, 1))
+        .flatMap(ChunkSubscriber.stream(_, 1))
 
     override def foldChunks[A, B](elements: Stream[F, A], chunkSize: Int, initial: B)(step: (B, List[A]) => F[B])(using Effect[F], Streamable[CatsStream[F], A]): F[B] =
       elements.chunkN(chunkSize).evalScan(initial)((done, chunk) => step(done, chunk.toList)).compile.lastOrError

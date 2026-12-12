@@ -8,10 +8,11 @@ import org.testcontainers.mongodb.MongoDBContainer
 
 import cats.effect.IO
 import org.bson.types.ObjectId
+import com.mongodb.CreateIndexCommitQuorum
 import org.bson.{BsonDocument, BsonInt32}
 
 import mongo4s.cats.CatsStream
-import mongo4s.operations.Index
+import mongo4s.operations.{CreateIndexesOptions, Index}
 import mongo4s.repositories.BaseMongoRepository
 import mongo4s.{Field, MongoClient, MongoCollection, WithId}
 
@@ -193,6 +194,42 @@ final class IndexItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndA
 
     "return nothing for no indexes, without asking the server" in {
       collection("no_indexes").flatMap(_.createIndexes(Nil)).asserting(_ shouldBe Nil)
+    }
+  }
+
+  "createIndexesWith" should {
+
+    "wait for the commit quorum it is given, and fail when the set cannot reach it" in {
+      val byAge  = List(Index.ascending(ageField).named("by_age"))
+      val byName = List(Index.ascending(nameField).named("by_name"))
+
+      val program =
+        for
+          people  <- collection("quorum")
+          _       <- people.insertOne(Person("bob", 30))
+          built   <- people.createIndexesWith(byAge, CreateIndexesOptions.default.withCommitQuorum(CreateIndexCommitQuorum.create(1)).withMaxTime(10.seconds))
+          refused <- people.createIndexesWith(byName, CreateIndexesOptions.default.withCommitQuorum(CreateIndexCommitQuorum.create(5))).attempt
+          indexes <- people.listIndexes
+        yield (built, refused.isLeft, this.byName(indexes).keySet)
+
+      program.asserting(_ shouldBe (List("by_age"), true, Set("_id_", "by_age")))
+    }
+  }
+
+  "a 2d index" should {
+
+    "carry its precision and its bounds" in {
+      val spot = Field.stored[Person, Any]("spot")
+
+      val program =
+        for
+          people  <- collection("flat")
+          _       <- people.createIndex(Index.geo2D(spot).withGeoBits(20).withGeoBounds(0, 500).named("by_spot"))
+          indexes <- people.listIndexes
+          index    = byName(indexes)("by_spot")
+        yield (index.getNumber("bits").intValue, index.getNumber("min").doubleValue, index.getNumber("max").doubleValue)
+
+      program.asserting(_ shouldBe (20, 0d, 500d))
     }
   }
 

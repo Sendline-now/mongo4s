@@ -7,10 +7,12 @@ import scala.concurrent.duration.{Duration, FiniteDuration}
 
 import org.bson.BsonDocument
 import com.mongodb.{ReadConcern, ReadPreference, WriteConcern}
+import com.mongodb.client.model.{Collation, CreateViewOptions}
 import com.mongodb.reactivestreams.client.{ChangeStreamPublisher, ClientSession, MongoDatabase as RSMongoDatabase}
 
 import mongo4s.bson.direct.WireCodec
-import mongo4s.operations.CreateCollectionOptions
+import mongo4s.queries.AggregateQuery
+import mongo4s.operations.{CreateCollectionOptions, Stage}
 import mongo4s.changestream.{ChangeEvent, WatchOptions}
 import mongo4s.{Effect, MongoCollection, MongoDatabase, RsBridge, Streamable}
 import mongo4s.bson.{BsonDocumentCodec, BsonDocumentDecoder, DecodeResult, FieldNaming}
@@ -88,6 +90,39 @@ private[mongo4s] final class MongoDatabaseImpl[F[*], S[*]](
 
       rs.unit(publisher)
     }
+
+  override def createView[A](viewName: String, on: MongoCollection[F, S, A], pipeline: Seq[Stage[A]], collation: Option[Collation])(using
+      session: Option[ClientSession],
+  ): F[Unit] =
+    F.suspend {
+      val source  = on.underlying.getNamespace
+      val stages  = pipeline.map(_.toBson(on.naming)).asJava
+      val options = CreateViewOptions()
+
+      require(source.getDatabaseName == name, s"a view reads a collection of its own database, $name, and ${source.getFullName} is in another")
+      collation.foreach(options.collation)
+
+      val publisher = session match
+        case Some(s) => underlying.createView(s, viewName, source.getCollectionName, stages, options)
+        case None    => underlying.createView(viewName, source.getCollectionName, stages, options)
+
+      rs.unit(publisher)
+    }
+
+  override def aggregate[B](pipeline: Seq[Stage[?]], naming: FieldNaming)(using
+      session: Option[ClientSession],
+  )(using decoder: BsonDocumentDecoder[B]): AggregateQuery[F, S, B] =
+    AggregateQueryImpl(
+      source = {
+        case (Some(s), stages) => underlying.aggregate(s, stages, classOf[BsonDocument])
+        case (None, stages)    => underlying.aggregate(stages, classOf[BsonDocument])
+      },
+      pipeline = pipeline,
+      naming = naming,
+      decoder = decoder,
+      allowDiskUse = None,
+      session = session,
+    )
 
   def runCommand(command: BsonDocument)(using session: Option[ClientSession]): F[BsonDocument] =
     F.suspend {

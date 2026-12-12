@@ -32,6 +32,13 @@ final class WatchOptionsSpec extends AnyWordSpec, Matchers:
       WatchOptions.default[String].expandedEvents shouldBe false
       WatchOptions.default[String].withExpandedEvents.expandedEvents shouldBe true
     }
+
+    "send no command options until asked, and keep the last value given for a name" in {
+      val options = WatchOptions.default[String].withCommandOption("a", BsonString("1")).withCommandOption("b", BsonString("2")).withCommandOption("a", BsonString("3"))
+
+      WatchOptions.default[String].commandOptions shouldBe empty
+      options.withBatchSize(5).commandOptions shouldBe Map("a" -> BsonString("3"), "b" -> BsonString("2"))
+    }
   }
 
   "resume points" should {

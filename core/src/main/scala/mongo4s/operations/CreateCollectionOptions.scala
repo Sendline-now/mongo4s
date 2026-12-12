@@ -14,6 +14,7 @@ import com.mongodb.client.model.{
   ValidationOptions,
   TimeSeriesGranularity,
   TimeSeriesOptions as DriverTimeSeriesOptions,
+  ChangeStreamPreAndPostImagesOptions,
   ClusteredIndexOptions as DriverClusteredIndexOptions,
   CreateCollectionOptions as DriverCreateCollectionOptions,
 }
@@ -22,27 +23,43 @@ final class TimeSeries private (
     val timeField: String,
     val metaField: Option[String],
     val granularity: Option[TimeSeriesGranularity],
+    val bucketSpan: Option[FiniteDuration],
 ):
   def withMetaField(value: String): TimeSeries = copy(metaField = Some(value))
 
   def withGranularity(value: TimeSeriesGranularity): TimeSeries = copy(granularity = Some(value))
+
+  def withBucketSpan(value: FiniteDuration): TimeSeries =
+    require(
+      value.toSeconds > 0 && value.toNanos % TimeSeries.NanosInSecond == 0,
+      s"a bucket spans a whole number of seconds — MongoDB stores it as one, got $value",
+    )
+    copy(bucketSpan = Some(value))
+  end withBucketSpan
 
   def toDriver: DriverTimeSeriesOptions =
     val options = DriverTimeSeriesOptions(timeField)
 
     metaField.foreach(options.metaField)
     granularity.foreach(options.granularity)
+    bucketSpan.foreach { span =>
+      options.bucketMaxSpan(span.toSeconds, TimeUnit.SECONDS)
+      options.bucketRounding(span.toSeconds, TimeUnit.SECONDS)
+    }
 
     options
 
   private def copy(
       metaField: Option[String] = metaField,
       granularity: Option[TimeSeriesGranularity] = granularity,
+      bucketSpan: Option[FiniteDuration] = bucketSpan,
   ): TimeSeries =
-    new TimeSeries(timeField, metaField, granularity)
+    new TimeSeries(timeField, metaField, granularity, bucketSpan)
 
 object TimeSeries:
-  def on(timeField: String): TimeSeries = new TimeSeries(timeField, None, None)
+  private val NanosInSecond = 1_000_000_000L
+
+  def on(timeField: String): TimeSeries = new TimeSeries(timeField, None, None, None)
 
 final class ClusteredIndex private (val key: BsonDocument, val name: Option[String]):
   def named(value: String): ClusteredIndex = new ClusteredIndex(key, Some(value))
@@ -69,6 +86,7 @@ final class CreateCollectionOptions private (
     val expireAfter: Option[FiniteDuration],
     val collation: Option[Collation],
     val storageEngine: Option[BsonDocument],
+    val preAndPostImages: Boolean,
 ):
   def withCapped(sizeInBytes: Long): CreateCollectionOptions = copy(capped = Some(sizeInBytes))
 
@@ -95,6 +113,8 @@ final class CreateCollectionOptions private (
   def withCollation(value: Collation): CreateCollectionOptions = copy(collation = Some(value))
 
   def withStorageEngine(value: BsonDocument): CreateCollectionOptions = copy(storageEngine = Some(value))
+
+  def withPreAndPostImages: CreateCollectionOptions = copy(preAndPostImages = true)
 
   def toDriver: DriverCreateCollectionOptions =
     require(
@@ -129,6 +149,8 @@ final class CreateCollectionOptions private (
     collation.foreach(options.collation)
     storageEngine.foreach(options.storageEngineOptions)
 
+    if preAndPostImages then options.changeStreamPreAndPostImagesOptions(ChangeStreamPreAndPostImagesOptions(true)): Unit
+
     options
   end toDriver
 
@@ -143,6 +165,7 @@ final class CreateCollectionOptions private (
       expireAfter: Option[FiniteDuration] = expireAfter,
       collation: Option[Collation] = collation,
       storageEngine: Option[BsonDocument] = storageEngine,
+      preAndPostImages: Boolean = preAndPostImages,
   ): CreateCollectionOptions =
     new CreateCollectionOptions(
       capped = capped,
@@ -155,6 +178,7 @@ final class CreateCollectionOptions private (
       expireAfter = expireAfter,
       collation = collation,
       storageEngine = storageEngine,
+      preAndPostImages = preAndPostImages,
     )
 
 object CreateCollectionOptions:
@@ -170,6 +194,7 @@ object CreateCollectionOptions:
       expireAfter = None,
       collation = None,
       storageEngine = None,
+      preAndPostImages = false,
     )
 
   def capped(sizeInBytes: Long): CreateCollectionOptions = default.withCapped(sizeInBytes)
