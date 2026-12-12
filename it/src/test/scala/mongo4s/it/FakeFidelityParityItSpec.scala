@@ -37,7 +37,7 @@ object FakeFidelityParityItSpec:
 final class FakeFidelityParityItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndAfterAll:
   import FakeFidelityParityItSpec.*
 
-  private val container = new MongoDBContainer("mongo:8.2").withReplicaSet()
+  private val container = new MongoDBContainer(MongoImage.Name).withReplicaSet()
 
   override def beforeAll(): Unit = container.start()
   override def afterAll(): Unit  = container.stop()
@@ -370,6 +370,8 @@ final class FakeFidelityParityItSpec extends AsyncWordSpec, AsyncIOSpec, Matcher
     }
 
     "agree on which document a sorted updateOne and replaceOne change" in {
+      MongoImage.needs(8, "a sort on updateOne and replaceOne")
+
       val seed = List(("a", 3), ("b", 1), ("c", 2)).map((id, age) => BsonDocument("_id", BsonString(id)).append("age", BsonInt32(age)))
 
       agree("sorted_single_writes", seed) { collection =>
@@ -516,6 +518,8 @@ final class FakeFidelityParityItSpec extends AsyncWordSpec, AsyncIOSpec, Matcher
     }
 
     "agree on refusing to drop an index that does not exist, and the one on _id" in {
+      MongoImage.precedes(9, "dropping an index that does not exist")
+
       agree("indexes_undroppable", keyed("a")) { collection =>
         for
           missing <- collection.dropIndex("nope").attempt
@@ -632,6 +636,8 @@ final class FakeFidelityParityItSpec extends AsyncWordSpec, AsyncIOSpec, Matcher
     }
 
     "agree on refusing $mergeObjects over something that is not a document" in {
+      MongoImage.needs(8, "this error code")
+
       agree("merge_objects_refused", seed) { collection =>
         grouped("merged" -> Accumulator.mergeObjects(score))(collection).attempt.map(codeOf)
       }

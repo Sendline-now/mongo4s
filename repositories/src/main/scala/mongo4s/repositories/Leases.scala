@@ -17,8 +17,15 @@ trait Leases[F[*]]:
   def release(lease: Lease): F[Boolean]
   def current(name: String): F[Option[Lease]]
 
-  def hold[A](name: String, owner: String, ttl: FiniteDuration)(job: Lease => F[A])(using F: Effect[F]): F[Option[A]] =
-    LeaseKeeper(this, ttl).hold(name, owner)(job)
+  def hold[A](using
+      F: Effect[F]
+  )(
+      name: String,
+      owner: String,
+      ttl: FiniteDuration,
+      onReleaseFailure: Throwable => F[Unit] = (_: Throwable) => F.unit,
+  )(job: Lease => F[A]): F[Option[A]] =
+    LeaseKeeper(this, ttl, onReleaseFailure).hold(name, owner)(job)
 
 final class LeaseLost(val lease: Lease, cause: Option[Throwable]) extends RuntimeException(
       s"the lease ${lease.name} ran out or was taken from ${lease.owner}, who held token ${lease.token}, before its job was done",
@@ -51,7 +58,13 @@ object Lease:
               Right(
                 Lease(name.asString.getValue, owner.asString.getValue, token.asNumber.longValue, Instant.ofEpochMilli(expiresAt.asDateTime.getValue))
               )
-            else Left(BsonError.InvalidValue(s"a lease is a string name and owner, a number token and a date, got ${document.toJson}")),
+            else
+              Left(
+                BsonError.InvalidValue(
+                  s"a lease is a string name and owner, a number token and a date, got ${List(name, owner, token, expiresAt).map(_.getBsonType).mkString(", ")}"
+                )
+              )
+            ,
     )
 
 open class MongoLeases[F[*], S[*]](protected val collection: MongoCollection[F, S, Lease])(using F: Effect[F]) extends Leases[F]:

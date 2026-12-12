@@ -37,9 +37,11 @@ never published; its changes are part of this release.
 
 - **`Leases.hold(name, owner, ttl)(job)`** runs a job under a lease: renews the lease while the job runs, releases it
   afterwards, and interrupts the job with `LeaseLost` if the lease goes to somebody else or cannot be renewed in time.
+  `onReleaseFailure` reports a release that failed.
 - **`WatchPositions`**, with `MongoWatchPositions` and `FakeWatchPositions`: `follow` handles a change stream event by
   event and saves the position after each, so a restart goes on where the last run stopped. The first run starts from
-  a saved server time, so nothing is missed before the first event either.
+  a saved server time, so nothing is missed before the first event either. A position belongs to the run that began
+  last: an earlier one cannot overwrite it and ends with `WatchPositionTaken`.
 - **`WatchOptions.withCollections(name, more*)`** narrows a change stream over a database or a client to the named
   collections, on the server.
 - **`Effect.race`**, on all four runtimes. It is abstract, so an `Effect` of your own has to add it.
@@ -66,6 +68,8 @@ never published; its changes are part of this release.
 - MongoDB driver `5.17.0`, from `5.15.0`. It fixes CVE-2026-141347, remote code execution through the class names that
   the driver's POJO codecs read from a document. mongo4s does not register those codecs; the exposure is in an
   application that adds `PojoCodecProvider` to its own settings.
+- The integration suite runs on MongoDB 7.0, 8.2 and 9.0, and through elections in a replica set of three. It ran on
+  8.2 alone, on a single node.
 
 ### Fixed
 
@@ -84,6 +88,10 @@ never published; its changes are part of this release.
 - **`maxTime` on `findOneAndUpdate`, `findOneAndReplace` and `findOneAndDelete` is enforced.** Driver `5.15.0` dropped
   it, so an operation ran to the end however long it took. Now it fails with `MongoError.ExecutionTimeout`. See
   [COMPATIBILITY.md](COMPATIBILITY.md).
+- **A damaged PKCS#1 key is refused at once** by `fromConnectionStringWithMutualTls` and `MongoTls.mutual`. A wrong
+  length inside it could keep the reader in an endless loop.
+- **A counter, a lease or a position that does not decode** names the types it found and no longer puts the whole
+  document in the message.
 - **The fake refuses a `collation` on `find`, `aggregate` and `distinct` in `F`**, where the query would run, as it
   documents, rather than throwing where the query is written.
 

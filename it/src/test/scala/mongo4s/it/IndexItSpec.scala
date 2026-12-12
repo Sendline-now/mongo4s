@@ -24,7 +24,7 @@ import mongo4s.bson.medeia.MedeiaInstances.given
 final class IndexItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndAfterAll:
   import CoreItSpec.Person
 
-  private val container = new MongoDBContainer("mongo:8.2").withReplicaSet()
+  private val container = new MongoDBContainer(MongoImage.Name).withReplicaSet()
 
   override def beforeAll(): Unit = container.start()
   override def afterAll(): Unit  = container.stop()
@@ -139,6 +139,8 @@ final class IndexItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndA
     }
 
     "fail rather than pretend when the index does not exist" in {
+      MongoImage.precedes(9, "dropping an index that does not exist")
+
       val program =
         for
           people <- collection("missing_index")

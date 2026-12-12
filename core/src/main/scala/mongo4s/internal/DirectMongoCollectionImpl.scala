@@ -228,13 +228,12 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
       )
       .withDocumentClass(documentClass)
 
-    DirectAggregateQueryImpl(
-      typedCollection = typed,
-      documentCollection = underlying,
-      documentCodec = DocumentCodecBridge.toDocumentCodec[B](using codecB),
+    AggregateQueryImpl(
+      documents = AggregateQueryImpl.over(underlying),
+      typed = Some(AggregateQueryImpl.over(typed)),
+      decoder = DocumentCodecBridge.toDocumentCodec[B](using codecB),
       pipeline = pipeline,
       naming = naming,
-      allowDiskUse = None,
       session = session,
     )
   end aggregateDirect
@@ -245,11 +244,11 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
       decoder: BsonDocumentDecoder[B],
   ): AggregateQuery[F, S, B] =
     AggregateQueryImpl(
-      source = AggregateQueryImpl.over(underlying),
+      documents = AggregateQueryImpl.over(underlying),
+      typed = None,
+      decoder = decoder,
       pipeline = pipeline,
       naming = naming,
-      decoder = decoder,
-      allowDiskUse = None,
       session = session,
     )
 
@@ -390,10 +389,10 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
   end changeStreamPublisher
 
   private def query(filter: Filter[A], session: Option[ClientSession]): FindQuery[F, S, A] =
-    DirectFindQueryImpl(
-      collection = typedCollection,
-      documentCollection = underlying,
-      documentCodec = codec,
+    FindQueryImpl(
+      documents = underlying,
+      typed = Some(typedCollection),
+      codec = codec,
       naming = naming,
       filter = filter,
       sort = Sort.empty,

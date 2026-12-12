@@ -25,7 +25,7 @@ object ClientBulkWriteItSpec:
 final class ClientBulkWriteItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndAfterAll:
   import ClientBulkWriteItSpec.{Order, User}
 
-  private val container = new MongoDBContainer("mongo:8.2").withReplicaSet()
+  private val container = new MongoDBContainer(MongoImage.Name).withReplicaSet()
 
   override def beforeAll(): Unit = container.start()
   override def afterAll(): Unit  = container.stop()
@@ -37,6 +37,8 @@ final class ClientBulkWriteItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, 
   private val total   = Field.of[Order, Int](_.total)
 
   private def setUp(database: String) =
+    MongoImage.needs(8, "the client-level bulkWrite")
+
     for
       client <- MongoClient.fromConnectionString[IO, S](container.getConnectionString)
       users  <- client.getDatabase(database).flatMap(_.getDirectCollection[User]("users"))

@@ -116,6 +116,16 @@ final class MongoErrorSpec extends AnyWordSpec, Matchers:
       MongoError.bulkWriteFailed(bulk).after(10, mongo4s.results.BulkWriteResult.none).writeConcernErrors.map(_.code) shouldBe List(64)
     }
 
+    "stop counting at the largest Int rather than wrap round, when a stream was longer than one" in {
+      val error  = com.mongodb.bulk.BulkWriteError(11000, "duplicate", org.bson.BsonDocument(), 3)
+      val bulk   = MongoBulkWriteException(BulkWriteResult.unacknowledged(), java.util.List.of(error), null, address, Set.empty[String].asJava)
+      val before = mongo4s.results.BulkWriteResult.none.copy(insertedCount = 3000000000L)
+      val failed = MongoError.bulkWriteFailed(bulk).after(3000000000L, before)
+
+      failed.failures.map(_.index) shouldBe List(Int.MaxValue)
+      failed.result.insertedCount shouldBe Int.MaxValue.toLong
+    }
+
     "list every write-concern failure of a client bulk write" in {
       val client = ClientBulkWriteException(null, java.util.List.of(writeConcernTimeout), java.util.Map.of(), null, address)
 

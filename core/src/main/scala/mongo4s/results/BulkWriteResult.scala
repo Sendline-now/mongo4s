@@ -20,15 +20,17 @@ final case class BulkWriteResult(
 
   private[mongo4s] def toDriver: DriverBulkWriteResult =
     DriverBulkWriteResult.acknowledged(
-      insertedCount.toInt,
-      matchedCount.toInt,
-      deletedCount.toInt,
-      Integer.valueOf(modifiedCount.toInt),
+      BulkWriteResult.narrowed(insertedCount),
+      BulkWriteResult.narrowed(matchedCount),
+      BulkWriteResult.narrowed(deletedCount),
+      Integer.valueOf(BulkWriteResult.narrowed(modifiedCount)),
       upsertedIds.toList.sortBy(_._1).map((index, id) => BulkWriteUpsert(index, id)).asJava,
       java.util.List.of(),
     )
 
 object BulkWriteResult:
+  private def narrowed(count: Long): Int = count.min(Int.MaxValue).toInt
+
   val none: BulkWriteResult =
     BulkWriteResult(
       insertedCount = 0,

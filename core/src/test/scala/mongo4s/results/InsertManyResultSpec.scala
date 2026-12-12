@@ -22,4 +22,13 @@ final class InsertManyResultSpec extends AnyWordSpec, Matchers:
 
       InsertManyResult.fromDriver(result).insertedIds shouldBe List(BsonString("a"), BsonString("b"), BsonString("c"))
     }
+
+    "keep the order when some positions are missing" in {
+      val insertedIds = util.LinkedHashMap[Integer, BsonValue]()
+      insertedIds.put(Int.box(5), BsonString("f"))
+      insertedIds.put(Int.box(0), BsonString("a"))
+      insertedIds.put(Int.box(3), BsonString("d"))
+
+      InsertManyResult.fromDriver(DriverInsertManyResult.acknowledged(insertedIds)).insertedIds shouldBe List(BsonString("a"), BsonString("d"), BsonString("f"))
+    }
   }

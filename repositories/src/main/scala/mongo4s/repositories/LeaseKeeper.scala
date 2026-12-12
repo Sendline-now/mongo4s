@@ -7,7 +7,7 @@ import scala.concurrent.duration.{Duration, FiniteDuration}
 
 import mongo4s.Effect
 
-private[repositories] final class LeaseKeeper[F[*]](leases: Leases[F], ttl: FiniteDuration)(using F: Effect[F]):
+private[repositories] final class LeaseKeeper[F[*]](leases: Leases[F], ttl: FiniteDuration, onReleaseFailure: Throwable => F[Unit])(using F: Effect[F]):
 
   private val term  = FiniteDuration(ttl.toMillis, TimeUnit.MILLISECONDS)
   private val pause = term / LeaseKeeper.RenewalsPerTtl
@@ -18,7 +18,9 @@ private[repositories] final class LeaseKeeper[F[*]](leases: Leases[F], ttl: Fini
         case Some(lease) => F.map(running(lease, asked)(job))(Some(_))
         case None        => F.pure(None)
       } {
-        case Some(lease) => F.void(F.attempt(leases.release(lease)))
+        case Some(lease) =>
+          val released = F.handleErrorWith(F.void(leases.release(lease)))(onReleaseFailure)
+          F.void(F.attempt(released))
         case None        => F.unit
       }
     }

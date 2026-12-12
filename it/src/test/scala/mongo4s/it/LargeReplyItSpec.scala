@@ -64,7 +64,7 @@ object LargeReplyItSpec:
 final class LargeReplyItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndAfterAll:
   import LargeReplyItSpec.TricklingProxy
 
-  private val container = new MongoDBContainer("mongo:8.2")
+  private val container = new MongoDBContainer(MongoImage.Name)
 
   private lazy val proxy = TricklingProxy(container.getHost, container.getMappedPort(27017), 1024, 50_000L)
 

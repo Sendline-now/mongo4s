@@ -16,31 +16,31 @@ import mongo4s.queries.{AggregateQuery, DecodeAttempts}
 import scala.jdk.CollectionConverters.given
 
 private[mongo4s] final class AggregateQueryImpl[F[*], S[*], A](
-    source: AggregateQueryImpl.Source,
+    documents: AggregateQueryImpl.Source[BsonDocument],
+    typed: Option[AggregateQueryImpl.Source[A]],
+    decoder: BsonDocumentDecoder[A],
     pipeline: Seq[Stage[?]],
     naming: FieldNaming,
-    decoder: BsonDocumentDecoder[A],
-    allowDiskUse: Option[Boolean],
     session: Option[ClientSession],
     options: QueryOptions = QueryOptions.empty,
 )(using rs: RsBridge[F, S])
     extends AggregateQuery[F, S, A]:
 
-  def allowDiskUse(allow: Boolean): AggregateQuery[F, S, A]      = copy(allowDiskUse = Some(allow))
-  def hint(keys: BsonDocument): AggregateQuery[F, S, A]          = copy(options = options.withHint(keys))
-  def collation(value: Collation): AggregateQuery[F, S, A]       = copy(options = options.withCollation(value))
-  def maxTime(duration: FiniteDuration): AggregateQuery[F, S, A] = copy(options = options.withMaxTime(duration))
-  def batchSize(n: Int): AggregateQuery[F, S, A]                 = copy(options = options.withBatchSize(n))
-  def comment(value: String): AggregateQuery[F, S, A]            = copy(options = options.withComment(value))
+  def allowDiskUse(allow: Boolean): AggregateQuery[F, S, A]      = copy(options.withAllowDiskUse(allow))
+  def hint(keys: BsonDocument): AggregateQuery[F, S, A]          = copy(options.withHint(keys))
+  def collation(value: Collation): AggregateQuery[F, S, A]       = copy(options.withCollation(value))
+  def maxTime(duration: FiniteDuration): AggregateQuery[F, S, A] = copy(options.withMaxTime(duration))
+  def batchSize(n: Int): AggregateQuery[F, S, A]                 = copy(options.withBatchSize(n))
+  def comment(value: String): AggregateQuery[F, S, A]            = copy(options.withComment(value))
 
-  def let(variables: BsonDocument): AggregateQuery[F, S, A]             = copy(options = options.withLet(variables))
-  def maxAwaitTime(duration: FiniteDuration): AggregateQuery[F, S, A]   = copy(options = options.withMaxAwaitTime(duration))
-  def bypassDocumentValidation(value: Boolean): AggregateQuery[F, S, A] = copy(options = options.withBypassDocumentValidation(value))
+  def let(variables: BsonDocument): AggregateQuery[F, S, A]             = copy(options.withLet(variables))
+  def maxAwaitTime(duration: FiniteDuration): AggregateQuery[F, S, A]   = copy(options.withMaxAwaitTime(duration))
+  def bypassDocumentValidation(value: Boolean): AggregateQuery[F, S, A] = copy(options.withBypassDocumentValidation(value))
 
-  override def commandOption(name: String, value: BsonValue): AggregateQuery[F, S, A] = copy(options = options.withCommandOption(name, value))
+  def commandOption(name: String, value: BsonValue): AggregateQuery[F, S, A] = copy(options.withCommandOption(name, value))
 
   def explain(verbosity: ExplainVerbosity): F[BsonDocument] =
-    rs.one(documents(limited = false).explain(classOf[BsonDocument], verbosity))
+    rs.one(aggregated(documents, limited = false).explain(classOf[BsonDocument], verbosity))
 
   def first: F[Option[A]]                  = rs.option(publisher(limited = true))
   def all: F[List[A]]                      = rs.list(publisher(limited = false))
@@ -48,18 +48,18 @@ private[mongo4s] final class AggregateQueryImpl[F[*], S[*], A](
 
   def attempting: DecodeAttempts[F, S, A] = new DecodeAttempts[F, S, A]:
     def all: F[List[DecodeResult[A]]] =
-      rs.list(AttemptingPublisher(documents(limited = false), decoder.decodeDocument))
+      rs.list(AttemptingPublisher(aggregated(documents, limited = false), decoder.decodeDocument))
 
     def stream(using Streamable[S, DecodeResult[A]]): S[DecodeResult[A]] =
-      rs.stream(AttemptingPublisher(documents(limited = false), decoder.decodeDocument))
+      rs.stream(AttemptingPublisher(aggregated(documents, limited = false), decoder.decodeDocument))
 
-  private def publisher(limited: Boolean): Publisher[A] = DecodingPublisher(documents(limited), decoder.decodeDocument)
+  private def publisher(limited: Boolean): Publisher[A] = typed match
+    case Some(source) => aggregated(source, limited)
+    case None         => DecodingPublisher(aggregated(documents, limited), decoder.decodeDocument)
 
-  private def documents(limited: Boolean): AggregatePublisher[BsonDocument] =
-    val stages = AggregateQueryImpl.render(pipeline, naming, limited)
-
-    var aggregate = source(session, stages.asJava)
-    allowDiskUse.foreach(allow => aggregate = aggregate.allowDiskUse(allow))
+  private def aggregated[T](source: AggregateQueryImpl.Source[T], limited: Boolean): AggregatePublisher[T] =
+    var aggregate = source(session, AggregateQueryImpl.render(pipeline, naming, limited).asJava)
+    options.allowDiskUse.foreach(allow => aggregate = aggregate.allowDiskUse(allow))
     options.hint.foreach(keys => aggregate = aggregate.hint(keys))
     options.collation.foreach(value => aggregate = aggregate.collation(value))
     options.maxTimeMillis.foreach(millis => aggregate = aggregate.maxTime(millis, QueryOptions.MillisUnit))
@@ -71,20 +71,17 @@ private[mongo4s] final class AggregateQueryImpl[F[*], S[*], A](
     options.commandOptions.foreach((name, value) => aggregate = aggregate.commandOption(name, value))
 
     aggregate
-  end documents
+  end aggregated
 
-  private def copy(
-      allowDiskUse: Option[Boolean] = allowDiskUse,
-      options: QueryOptions = options,
-  ): AggregateQueryImpl[F, S, A] =
-    AggregateQueryImpl(source, pipeline, naming, decoder, allowDiskUse, session, options)
+  private def copy(options: QueryOptions): AggregateQueryImpl[F, S, A] =
+    AggregateQueryImpl(documents, typed, decoder, pipeline, naming, session, options)
 
 private[mongo4s] object AggregateQueryImpl:
-  type Source = (Option[ClientSession], java.util.List[BsonDocument]) => AggregatePublisher[BsonDocument]
+  type Source[T] = (Option[ClientSession], java.util.List[BsonDocument]) => AggregatePublisher[T]
 
-  def over(collection: RSMongoCollection[BsonDocument]): Source =
-    case (Some(session), stages) => collection.aggregate(session, stages, classOf[BsonDocument])
-    case (None, stages)          => collection.aggregate(stages, classOf[BsonDocument])
+  def over[T](collection: RSMongoCollection[T]): Source[T] =
+    case (Some(session), stages) => collection.aggregate(session, stages, collection.getDocumentClass)
+    case (None, stages)          => collection.aggregate(stages, collection.getDocumentClass)
 
   private val TerminalStages = Set("$out", "$merge")
 
