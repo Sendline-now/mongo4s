@@ -19,7 +19,7 @@ import mongo4s.cats.CatsInstances.given
 
 final class MongoTlsItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndAfterAll:
 
-  private final class TlsMongo extends GenericContainer[TlsMongo]("mongo:8.2")
+  private final class TlsMongo extends GenericContainer[TlsMongo](MongoImage.Name)
 
   private val container = new TlsMongo
   private val bootstrap =

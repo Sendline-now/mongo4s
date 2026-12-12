@@ -43,7 +43,7 @@ trait DirectRepositoryItSpec[F[*], S[*]] extends AnyWordSpec, Matchers, BeforeAn
   protected def run[A](fa: F[A]): A
   protected def drain(stream: S[Person]): List[Person]
 
-  protected val container: MongoDBContainer = new MongoDBContainer("mongo:8.2").withReplicaSet()
+  protected val container: MongoDBContainer = new MongoDBContainer(MongoImage.Name).withReplicaSet()
 
   override def beforeAll(): Unit = container.start()
   override def afterAll(): Unit  = container.stop()

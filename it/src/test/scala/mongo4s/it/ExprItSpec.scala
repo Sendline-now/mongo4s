@@ -38,7 +38,7 @@ object ExprItSpec:
 final class ExprItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndAfterAll:
   import ExprItSpec.{Item, Order}
 
-  private val container = new MongoDBContainer("mongo:8.2").withReplicaSet()
+  private val container = new MongoDBContainer(MongoImage.Name).withReplicaSet()
 
   override def beforeAll(): Unit = container.start()
   override def afterAll(): Unit  = container.stop()

@@ -26,7 +26,8 @@ object Counter:
           case (Some(name), Some(value)) if name.isString && value.isNumber => Right(Counter(name.asString.getValue, value.asNumber.longValue))
           case (None, _)                                                    => Left(BsonError.MissingField(BsonField.Id))
           case (_, None)                                                    => Left(BsonError.MissingField(ValueField))
-          case _                                                            => Left(BsonError.InvalidValue(s"a counter is a string name and a number, got ${document.toJson}")),
+          case (Some(name), Some(value))                                    =>
+            Left(BsonError.InvalidValue(s"a counter is a string name and a number, got ${name.getBsonType} and ${value.getBsonType}")),
     )
 
 open class MongoCounters[F[*], S[*]](protected val collection: MongoCollection[F, S, Counter])(using F: Effect[F]) extends Counters[F]:

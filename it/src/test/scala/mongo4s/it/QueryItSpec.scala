@@ -36,7 +36,7 @@ final class QueryItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndA
   import CoreItSpec.Person
   import QueryItSpec.Bucket
 
-  private val container = new MongoDBContainer("mongo:8.2").withReplicaSet()
+  private val container = new MongoDBContainer(MongoImage.Name).withReplicaSet()
 
   override def beforeAll(): Unit = container.start()
   override def afterAll(): Unit  = container.stop()
@@ -306,6 +306,8 @@ final class QueryItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndA
     }
 
     "carry let variables into a find and an aggregate, and the cursor knobs that change nothing in the result" in {
+      MongoImage.needs(8, "a hint on distinct")
+
       val olderThan = Filter.expr[Person](BsonDocument("$gt", BsonArray(java.util.List.of(BsonString("$age"), BsonString("$$min")))))
       val variables = BsonDocument("min", BsonInt32(26))
 
@@ -322,6 +324,8 @@ final class QueryItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndA
     }
 
     "pass a hint to distinct, failing on an index that does not exist" in {
+      MongoImage.needs(8, "a hint on distinct")
+
       val program =
         for
           collection <- seeded("distinct_hint")

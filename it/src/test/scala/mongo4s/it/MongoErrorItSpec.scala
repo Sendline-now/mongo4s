@@ -24,7 +24,7 @@ import mongo4s.cats.CatsInstances.given
 
 final class MongoErrorItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndAfterAll:
 
-  private val container = new MongoDBContainer("mongo:8.2").withReplicaSet()
+  private val container = new MongoDBContainer(MongoImage.Name).withReplicaSet()
 
   override def beforeAll(): Unit = container.start()
   override def afterAll(): Unit  = container.stop()

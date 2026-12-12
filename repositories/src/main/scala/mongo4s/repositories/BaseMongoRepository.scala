@@ -228,16 +228,28 @@ open class BaseMongoRepository[F[*], S[*], E, K](
     page.limit.fold(skipped)(skipped.limit)
 
   protected def batched[A, B](values: List[A])(f: List[A] => F[List[B]]): F[List[B]] =
-    F.suspend(Effect.flatTraverse(values.grouped(batchSize).toList)(f))
+    F.suspend {
+      val chunks = values.grouped(batchSize)
+
+      def step(done: List[List[B]]): F[List[B]] =
+        if chunks.hasNext
+        then F.flatMap(f(chunks.next()))(next => step(next :: done))
+        else F.pure(done.reverse.flatten)
+
+      step(Nil)
+    }
 
   protected def batchedList[A, B](values: List[A])(f: List[A] => F[B]): F[List[B]] =
-    F.suspend(Effect.flatTraverse(values.grouped(batchSize).toList)(chunk => F.map(f(chunk))(List(_))))
+    batched(values)(chunk => F.map(f(chunk))(List(_)))
 
   protected def batchedResults[A](values: List[A])(f: List[A] => F[BulkWriteResult]): F[BulkWriteResult] =
-    def step(chunks: List[List[A]], offset: Int, done: BulkWriteResult): F[BulkWriteResult] =
-      chunks match
-        case Nil           => F.pure(done)
-        case chunk :: rest =>
+    F.suspend {
+      val chunks = values.grouped(batchSize)
+
+      def step(offset: Int, done: BulkWriteResult): F[BulkWriteResult] =
+        if chunks.hasNext
+        then
+          val chunk   = chunks.next()
           val written = F.handleErrorWith(f(chunk)) { error =>
             MongoError.translate(error) match
               case failed: MongoError.BulkWriteFailed => F.raiseError(failed.after(offset, done))
@@ -245,10 +257,12 @@ open class BaseMongoRepository[F[*], S[*], E, K](
           }
 
           F.flatMap(written) { result =>
-            step(rest, offset + chunk.size, BulkWriteResult.combine(List(done, result.shiftUpsertedIds(offset))))
+            step(offset + chunk.size, BulkWriteResult.combine(List(done, result.shiftUpsertedIds(offset))))
           }
+        else F.pure(done)
 
-    F.suspend(step(values.grouped(batchSize).toList, 0, BulkWriteResult.none))
+      step(0, BulkWriteResult.none)
+    }
   end batchedResults
 
 object BaseMongoRepository:

@@ -1,7 +1,7 @@
 package mongo4s.repositories
 
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
 
 import scala.concurrent.duration.FiniteDuration
 
@@ -80,6 +80,23 @@ trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
       all(outcomes.map(_.left.toOption.get)) shouldBe a[LeaseLost]
       started.get shouldBe 0
       run(fake.current("digest-0")).map(_.owner) shouldBe Some("pod-b")
+    }
+
+    "report a release that fails, and still return what the job returned" in {
+      val fake     = FakeLeases[F]()
+      val network  = RuntimeException("network")
+      val reported = AtomicReference(List.empty[Throwable])
+      val leases   = new Leases[F]:
+        def acquire(name: String, owner: String, ttl: FiniteDuration): F[Option[Lease]] = fake.acquire(name, owner, ttl)
+        def renew(lease: Lease, ttl: FiniteDuration): F[Option[Lease]]                  = fake.renew(lease, ttl)
+        def current(name: String): F[Option[Lease]]                                     = fake.current(name)
+        def release(lease: Lease): F[Boolean]                                           = F.raiseError(network)
+
+      def report(error: Throwable): F[Unit] = F.delay(reported.updateAndGet(_ :+ error): Unit)
+
+      run(leases.hold("digest", "pod-a", 30.seconds, report)(_ => F.pure("done"))) shouldBe Some("done")
+      run(leases.hold("digest", "pod-a", 30.seconds)(_ => F.pure("done"))) shouldBe Some("done")
+      reported.get shouldBe List(network)
     }
 
     "keep the lease for a job that outlasts its ttl" in {

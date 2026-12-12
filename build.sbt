@@ -43,6 +43,16 @@ lazy val olderJdkSettings = olderJdk.toSeq.flatMap { home =>
 
 lazy val sourceLevel = settingKey[String]("Scala -source level the build compiles against")
 
+lazy val checkVulnerabilities = taskKey[Unit]("ask osv.dev about every dependency the published modules bring in")
+
+lazy val publishedDependencies = Def.task {
+  val modules = update.value.configuration(ConfigRef("runtime")).toSeq.flatMap(_.modules).filterNot(_.evicted).map(_.module)
+  val own     = organization.value
+
+  if ((publish / skip).value) Nil
+  else modules.filterNot(_.organization == own).map(module => Vulnerabilities.Coordinates(s"${module.organization}:${module.name}", module.revision))
+}
+
 lazy val relocated = settingKey[Boolean]("publish only a pom that moves the previous organization's coordinates to the current one")
 
 def relocation(pom: Node, notice: String): Node =
@@ -407,6 +417,14 @@ lazy val root = project
     name                  := "mongo4s",
     publish / skip        := true,
     mimaPreviousArtifacts := Set.empty,
+    checkVulnerabilities  := Def.uncached {
+      val artifacts = publishedDependencies.all(ScopeFilter(inAggregates(ThisProject))).value.flatten.distinct
+      val found     = Vulnerabilities.of(artifacts)
+
+      found.foreach { case (artifact, advisories) => streams.value.log.error(s"$artifact: ${advisories.mkString(", ")}") }
+      if (found.nonEmpty) sys.error(s"${found.size} of ${artifacts.size} dependencies have known vulnerabilities")
+      streams.value.log.info(s"${artifacts.size} dependencies, no known vulnerabilities")
+    },
   )
   .aggregate(
     bson,

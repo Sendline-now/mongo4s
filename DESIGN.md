@@ -1111,6 +1111,11 @@ is none. It loses events in one case: the consumer opens its stream, stops befor
 a later now. `WatchPositions.begin` closes that gap by saving the server's `$$CLUSTER_TIME` in one upsert, which keeps
 whatever position is already there, and the stream starts at that time.
 
+The same upsert stamps the position with the id of this run, and every save asks for that id. After a takeover the old
+holder may still have a save on its way, and a save that looked only at the name would put an older position back over
+a newer one. A resume token is opaque and cannot be compared, so the stored document has to say whose turn it is. The
+id comes from `begin` and not from the lease, so it protects a consumer that runs without one as well.
+
 The position is saved after the handler, so an event is delivered at least once. Saving it first would deliver at most
 once, and a lost event is harder to notice than a repeated one.
 

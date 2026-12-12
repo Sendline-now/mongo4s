@@ -30,7 +30,7 @@ final class NumericUpdateItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, Be
   import NumericUpdateItSpec.Person
   import NumericUpdateItSpec.Person.given
 
-  private val container = new MongoDBContainer("mongo:8.2").withReplicaSet()
+  private val container = new MongoDBContainer(MongoImage.Name).withReplicaSet()
 
   override def beforeAll(): Unit = container.start()
   override def afterAll(): Unit  = container.stop()

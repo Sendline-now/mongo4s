@@ -57,6 +57,25 @@ above names them.
 The library supports JDK 17, and its tests run there too, all but those of `kyo`. Point `MONGO4S_TEST_JAVA_HOME` at a
 JDK 17 or 21 and run `sbt "testOnly *"`: the build still runs on JDK 25, and the tests run on the other. CI does both.
 
+The integration tests take the server image from `MONGO4S_TEST_MONGO`, `mongo:8.2` unless you set it. CI runs them on
+the oldest and the newest server the README names as well. A test of something older servers do not have says
+so with `MongoImage.needs`, and one of something a newer server does differently with `MongoImage.precedes`; it is
+cancelled there.
+
+`consumer` is a separate build, outside this one: a small application that depends on the published artifacts the way
+a user does. It catches what the modules cannot see about themselves, such as a dependency missing from a POM or a
+warning that a macro leaves in the caller's code. CI publishes to a folder and runs it on JDK 17 with Scala 3.9 and 3.10:
+
+```bash
+sbt 'set every publishTo := Some(MavenCache("consumer", file("target/consumer-repository"))); publish'
+cd consumer && MONGO4S_REPOSITORY=../target/consumer-repository sbt run
+```
+
+`sbt checkVulnerabilities` asks [osv.dev](https://osv.dev) about every dependency the published modules bring in, and
+fails if one has a known vulnerability. CI does it once a week. It does not look at the build's own plugins: `sbt-pgp`
+brings older versions of OkHttp and Bouncy Castle that have advisories. Neither reaches a user, and a release is signed
+by the `gpg` program, so the build does not use them.
+
 To run a single module's tests:
 
 ```bash
@@ -78,6 +97,7 @@ sbt "repositoriesTests/testOnly mongo4s.repositories.CodecRepositorySpec"
 | `repositories-tests` | cross-cutting tests that need more than one runtime or codec bridge in scope at once |
 | `it` | tests against a real MongoDB via [Testcontainers](https://testcontainers.com/) — needs Docker |
 | `examples` | runnable end-to-end examples, one per runtime/codec combination |
+| `consumer` | a build of its own that uses the published artifacts |
 | `benchmarks` | JMH benchmarks comparing runtimes, codecs, and mongo4s against `mongo4cats` |
 
 ## Adding a new BSON codec bridge

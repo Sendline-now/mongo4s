@@ -10,12 +10,23 @@ import com.mongodb.{ConnectionString, ExplainVerbosity, MongoClientSettings, Wri
 import com.mongodb.client.model.{Collation, TimeSeriesGranularity}
 import com.mongodb.client.model.changestream.FullDocument
 import com.mongodb.observability.micrometer.MicrometerObservabilitySettings
-import io.micrometer.observation.{Observation, ObservationRegistry}
+import io.micrometer.observation.{Observation, ObservationRegistry, ObservationTextPublisher}
 
 import mongo4s.cats.{CatsStream, MongoClientResource}
 import mongo4s.results.{BulkWriteResult, ExplainSummary, UpdateResult}
 import mongo4s.changestream.{ChangeEvent, WatchOptions}
-import mongo4s.repositories.{BaseMongoRepository, LeaseLost, Leases, MongoCounters, MongoLeases, MongoWatchPositions, Page, Repository, WatchPositions}
+import mongo4s.repositories.{
+  BaseMongoRepository,
+  LeaseLost,
+  Leases,
+  MongoCounters,
+  MongoLeases,
+  MongoWatchPositions,
+  Page,
+  Repository,
+  WatchPositionTaken,
+  WatchPositions,
+}
 import mongo4s.bson.{BsonCodec, BsonDocumentCodec, BsonEncoder, BsonTypeName, DecodeResult, FieldNaming}
 import mongo4s.bson.direct.{notStored, stored, DocumentCodecBridge, ScalarWireCodec, WireCodec, WireCodecConfig}
 import mongo4s.operations.*
@@ -523,6 +534,9 @@ object ReadmeSnippets:
   def heldDigest(leases: Leases[IO], pod: String, send: Long => IO[Unit]): IO[Option[Unit]] =
     leases.hold("nightly-digest", pod, 30.seconds)(lease => send(lease.token))
 
+  def reportedDigest(leases: Leases[IO], pod: String, send: Long => IO[Unit], report: Throwable => IO[Unit]): IO[Option[Unit]] =
+    leases.hold("nightly-digest", pod, 30.seconds, onReleaseFailure = error => report(error))(lease => send(lease.token))
+
   // --- Following a change stream ---
 
   def followOrders(database: MongoDatabase[IO, S], orders: MongoCollection[IO, S, Order], mail: ChangeEvent[Order] => IO[Unit]): IO[Unit] =
@@ -535,7 +549,7 @@ object ReadmeSnippets:
     leases
       .hold("orders-mailer", pod, 30.seconds)(_ => positions.follow("orders-mailer")(orders.watch(_))(mail))
       .void
-      .recover { case _: LeaseLost | _: MongoError.Unavailable => () } >>
+      .recover { case _: LeaseLost | _: WatchPositionTaken | _: MongoError.Unavailable => () } >>
       IO.sleep(5.seconds) >> mailer(leases, positions, orders, pod, mail)
 
   def followDatabase(database: MongoDatabase[IO, S], positions: WatchPositions[IO, S], greet: ChangeEvent[User] => IO[Unit]): IO[Unit] =
@@ -547,6 +561,11 @@ object ReadmeSnippets:
     positions.follow("orders-mailer")(orders.watchAttempting(_))(mail)
 
   // --- Tracing ---
+
+  def printingRegistry: ObservationRegistry =
+    val registry = ObservationRegistry.create()
+    registry.observationConfig().observationHandler(ObservationTextPublisher(println(_))): Unit
+    registry
 
   final class FiberObservationRegistry(scope: ThreadLocal[Observation.Scope]) extends ObservationRegistry:
     private val config = ObservationRegistry.ObservationConfig()

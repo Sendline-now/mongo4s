@@ -37,7 +37,7 @@ trait MongoCollection[F[*], S[*], A]:
       rs.foldChunks(documents, chunkSize, 0L) { (written, chunk) =>
         F.handleErrorWith(F.map(insertMany(chunk, options))(_ => written + chunk.size)) { error =>
           MongoError.translate(error) match
-            case failed: MongoError.BulkWriteFailed => F.raiseError(failed.after(written.toInt, BulkWriteResult.none.copy(insertedCount = written)))
+            case failed: MongoError.BulkWriteFailed => F.raiseError(failed.after(written, BulkWriteResult.none.copy(insertedCount = written)))
             case _                                  => F.raiseError(error)
         }
       }

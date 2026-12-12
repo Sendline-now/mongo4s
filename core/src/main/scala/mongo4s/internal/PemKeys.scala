@@ -10,6 +10,8 @@ import java.security.spec.{ECPrivateKeySpec, PKCS8EncodedKeySpec, RSAPrivateCrtK
 
 private[mongo4s] object PemKeys:
 
+  private val MaxLengthBytes = 4
+
   private val Block = "(?s)-----BEGIN ([A-Z0-9 ]+)-----(.*?)-----END \\1-----".r
 
   def read(keyFile: Path, certificate: X509Certificate): PrivateKey =
@@ -51,12 +53,18 @@ private[mongo4s] object PemKeys:
   private def elements(content: Array[Byte]): List[(Int, Array[Byte])] =
     List.unfold(0) { at =>
       Option.when(at < content.length) {
-        val first           = content(at + 1) & 0xff
-        val (length, start) =
-          if first < 0x80
-          then (first, at + 2)
-          else (1 to (first & 0x7f)).foldLeft(0)((length, index) => (length << 8) | (content(at + 1 + index) & 0xff)) -> (at + 2 + (first & 0x7f))
+        require(at + 1 < content.length, "the key is truncated")
+
+        val first = content(at + 1) & 0xff
+        val wide  = if first < 0x80 then 0 else first & 0x7f
+        val start = at + 2 + wide
+        require(first != 0x80 && wide <= MaxLengthBytes, "the key is not a DER sequence")
+        require(start <= content.length, "the key is truncated")
+
+        val length = if wide == 0 then first.toLong else content.slice(at + 2, start).foldLeft(0L)((length, byte) => (length << 8) | (byte & 0xff))
         require(start + length <= content.length, "the key is truncated")
-        ((content(at) & 0xff, content.slice(start, start + length)), start + length)
+
+        val end = start + length.toInt
+        ((content(at) & 0xff, content.slice(start, end)), end)
       }
     }

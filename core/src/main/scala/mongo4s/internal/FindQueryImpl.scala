@@ -14,9 +14,10 @@ import mongo4s.queries.{DecodeAttempts, FindQuery, SelectQuery}
 import mongo4s.bson.{BsonDocumentCodec, BsonDocumentDecoder, DecodeResult, FieldNaming}
 
 private[mongo4s] final class FindQueryImpl[F[*], S[*], A](
-    collection: RSMongoCollection[BsonDocument],
-    naming: FieldNaming,
+    documents: RSMongoCollection[BsonDocument],
+    typed: Option[RSMongoCollection[A]],
     codec: BsonDocumentCodec[A],
+    naming: FieldNaming,
     filter: Filter[A],
     sort: Sort[A],
     projection: Projection[A],
@@ -46,14 +47,14 @@ private[mongo4s] final class FindQueryImpl[F[*], S[*], A](
   def noCursorTimeout: FindQuery[F, S, A]                        = copy(options = options.withNoCursorTimeout)
 
   def explain(verbosity: ExplainVerbosity): F[BsonDocument] =
-    rs.one(documents(limit).explain(classOf[BsonDocument], verbosity))
+    rs.one(found(documents, limit).explain(classOf[BsonDocument], verbosity))
 
   def first: F[Option[A]]                  = rs.option(publisher(Some(1)))
   def all: F[List[A]]                      = rs.list(publisher(limit))
   def stream(using Streamable[S, A]): S[A] = streamed(publisher(limit))
 
   def selecting[B](selected: Projection[A], decoder: FieldNaming => BsonDocumentDecoder[B]): SelectQuery[F, S, B] =
-    SelectQueryImpl(documents(_, selected), limit, decoder(naming), options.tailable)
+    SelectQueryImpl(found(documents, _, selected), limit, decoder(naming), options.tailable)
 
   private def streamed[B](publisher: => Publisher[B])(using Streamable[S, B]): S[B] =
     if options.tailable
@@ -65,8 +66,15 @@ private[mongo4s] final class FindQueryImpl[F[*], S[*], A](
     def stream(using Streamable[S, DecodeResult[A]]): S[DecodeResult[A]] = streamed(attemptingPublisher(limit))
   end attempting
 
-  private def documents(effectiveLimit: Option[Int], selected: Projection[A] = projection): FindPublisher[BsonDocument] =
-    val base: FindPublisher[BsonDocument] = session match
+  private def publisher(effectiveLimit: Option[Int]): Publisher[A] = typed match
+    case Some(collection) => found(collection, effectiveLimit)
+    case None             => DecodingPublisher(found(documents, effectiveLimit), codec.decodeDocument)
+
+  private def attemptingPublisher(effectiveLimit: Option[Int]): Publisher[DecodeResult[A]] =
+    AttemptingPublisher(found(documents, effectiveLimit), codec.decodeDocument)
+
+  private def found[T](collection: RSMongoCollection[T], effectiveLimit: Option[Int], selected: Projection[A] = projection): FindPublisher[T] =
+    val base = session match
       case Some(s) => collection.find(s, filter.toBson(naming))
       case None    => collection.find(filter.toBson(naming))
 
@@ -91,19 +99,7 @@ private[mongo4s] final class FindQueryImpl[F[*], S[*], A](
     if options.noCursorTimeout then find = find.noCursorTimeout(true)
 
     find
-  end documents
-
-  private def publisher(effectiveLimit: Option[Int]): Publisher[A] =
-    DecodingPublisher(
-      documents(effectiveLimit),
-      codec.decodeDocument,
-    )
-
-  private def attemptingPublisher(effectiveLimit: Option[Int]): Publisher[DecodeResult[A]] =
-    AttemptingPublisher(
-      documents(effectiveLimit),
-      codec.decodeDocument,
-    )
+  end found
 
   private def copy(
       filter: Filter[A] = filter,
@@ -114,9 +110,10 @@ private[mongo4s] final class FindQueryImpl[F[*], S[*], A](
       options: QueryOptions = options,
   ): FindQueryImpl[F, S, A] =
     FindQueryImpl(
-      collection = collection,
-      naming = naming,
+      documents = documents,
+      typed = typed,
       codec = codec,
+      naming = naming,
       filter = filter,
       sort = sort,
       projection = projection,

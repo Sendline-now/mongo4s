@@ -112,14 +112,14 @@ private[mongo4s] final class MongoDatabaseImpl[F[*], S[*]](
       session: Option[ClientSession],
   )(using decoder: BsonDocumentDecoder[B]): AggregateQuery[F, S, B] =
     AggregateQueryImpl(
-      source = {
+      documents = {
         case (Some(s), stages) => underlying.aggregate(s, stages, classOf[BsonDocument])
         case (None, stages)    => underlying.aggregate(stages, classOf[BsonDocument])
       },
+      typed = None,
+      decoder = decoder,
       pipeline = pipeline,
       naming = naming,
-      decoder = decoder,
-      allowDiskUse = None,
       session = session,
     )
 

@@ -60,12 +60,14 @@ object MongoError:
 
     def result: BulkWriteResult = BulkWriteResult.fromDriver(cause.getWriteResult)
 
-    private[mongo4s] def after(offset: Int, before: BulkWriteResult): BulkWriteFailed =
-      val written = BulkWriteResult.combine(List(before, result.shiftUpsertedIds(offset)))
-      val errors  = cause.getWriteErrors.asScala.toList.map(e => BulkWriteError(e.getCode, e.getMessage, e.getDetails, e.getIndex + offset))
+    private[mongo4s] def after(offset: Long, before: BulkWriteResult): BulkWriteFailed =
+      val written = BulkWriteResult.combine(List(before, result.shiftUpsertedIds(position(offset))))
+      val errors  = cause.getWriteErrors.asScala.toList.map(e => BulkWriteError(e.getCode, e.getMessage, e.getDetails, position(e.getIndex + offset)))
 
       bulkWriteFailed(MongoBulkWriteException(written.toDriver, errors.asJava, cause.getWriteConcernError, cause.getServerAddress, cause.getErrorLabels))
     end after
+
+    private def position(index: Long): Int = index.min(Int.MaxValue).toInt
 
   final case class ClientBulkWriteFailed(failures: List[BulkFailure], override val cause: ClientBulkWriteException) extends MongoError(cause):
     def duplicateKeys: List[BulkFailure] = failures.filter(_.isDuplicateKey)

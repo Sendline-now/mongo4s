@@ -999,7 +999,8 @@ give it the `using Option[ClientSession]` above rather than a transaction of its
 It commits on success and rolls back on failure **and on cancellation**: `Effect[F]` carries a `guaranteeCase` that
 sees how the action ended, so an interrupted transaction does not linger on the server until it is reaped. That holds
 on `cats`, `zio` and `kyo`, and on each of them the session is closed even when the interrupt lands as it is being
-started. The `rapid` backend builds `guaranteeCase` from `attempt`, which sees success and failure
+started. An interrupt reaches a `rapid` fiber at once from JDK 21 on; before that only a sleeping one notices it.
+The `rapid` backend also builds `guaranteeCase` from `attempt`, which sees success and failure
 only, so a cancelled `rapid` transaction is left to the server's timeout rather than rolled back. A
 rollback that itself fails is attached as a suppressed exception rather than replacing the error that caused it.
 
@@ -2223,15 +2224,17 @@ keys that matched nothing, and once per document however often its key was asked
 A `findOneAndUpdate` projection you pass wins over the repository's `defaultProjection`; the default applies when you
 pass none.
 
-```scala
-BaseMongoRepository(collection)                                // over a collection you already have
-BaseMongoRepository.create[F, S, E, K](db, "collection")       // reads return the document as stored, _id included
-BaseMongoRepository.createDirect[F, S, E, K](db, "collection") // the same over getDirectCollection and a WireCodec
-BaseMongoRepository.withoutId[F, S, E, K](db, "collection")    // strips _id from reads — for entities that do not model it
-BaseMongoRepository.objectId[F, S, E](db, "collection")        // WithId[ObjectId, E], auto _id round-trip
-BaseMongoRepository.direct(db, "collection")                   // a Repository over a WireCodec, typed by where it goes
-BaseMongoRepository.objectIdDirect[F, S, E](db, "collection")  // WithId[ObjectId, E] over a WireCodec
-```
+Seven ways to build one, by the codec the entity has and by who names its `_id`:
+
+| | Codec | Entity and key | Answers |
+| --- | --- | --- | --- |
+| `direct(db, "users")` | `WireCodec` | yours, with a `PrimaryKey` | `F[Repository]`, typed by where it goes |
+| `create[F, S, E, K](db, "users")` | `BsonDocumentCodec` | yours, with a `PrimaryKey` | `F[BaseMongoRepository]` |
+| `createDirect[F, S, E, K](db, "users")` | `WireCodec` | yours, with a `PrimaryKey` | `F[BaseMongoRepository]` |
+| `withoutId[F, S, E, K](db, "users")` | `BsonDocumentCodec` | yours; reads leave `_id` out | `F[BaseMongoRepository]` |
+| `objectIdDirect[F, S, E](db, "users")` | `WireCodec` | `WithId[ObjectId, E]`, for an `E` with no id of its own | `F[Repository]` |
+| `objectId[F, S, E](db, "users")` | `BsonDocumentCodec` | `WithId[ObjectId, E]`, the same | `F[BaseMongoRepository]` |
+| `BaseMongoRepository(collection)` | the collection's | yours, with a `PrimaryKey` | `BaseMongoRepository`, with no `F` |
 
 `direct` is the one to reach for when the entity has a `WireCodec`. It reads and writes through `getDirectCollection`,
 so the field names come from the codec's own naming and no `FieldNaming` is passed a second time, and it answers
@@ -2398,8 +2401,15 @@ interrupted and `hold` fails with `LeaseLost`. A renewal that fails, say because
 until the ttl has run out, and then `LeaseLost` carries that failure as its cause. `cats` and `zio` wait for the
 interrupted job to finish its finalizers; `kyo` and `rapid` do not, and `rapid` interrupts a thread, which a job busy
 on the CPU does not notice. So the fencing token still matters. A job that finished just after its lease ended has done
-its work, and `hold` returns its result. A release that fails is not reported: the lease then runs out on its own. Give each replica an `owner` of its own: two
-`hold`s under the same owner both run.
+its work, and `hold` returns its result. `lease.expiresAt` is the time of the first grant; the renewals do not change the
+object the job was given. Give each replica an `owner` of its own: two `hold`s under the same owner both run.
+
+A release that fails does not fail `hold`: the job is done, and the lease runs out on its own. To hear about it, pass
+`onReleaseFailure`:
+
+```scala
+leases.hold("nightly-digest", pod, 30.seconds, onReleaseFailure = error => logger.warn(error)("lease not released"))(lease => send(lease.token))
+```
 
 `token` is a fencing token. It starts at 1 and goes up by one every time the lease is taken after it was released or
 ran out, by whichever owner; an owner that re-acquires while it still holds the lease keeps its token. A replica that
@@ -2430,7 +2440,9 @@ yield ()
 `follow` opens the stream after the saved position, handles the events one at a time, and saves the position of each
 one once it is handled. Delivery is at least once: an event whose handler failed, or whose position was not saved in
 time, comes again after a restart, so the handler has to tolerate a repeat. `saveEvery = 100` saves once per hundred
-events, and once more when the stream stops, which costs fewer writes and repeats more after a crash.
+events, and once more when the stream stops, which costs fewer writes and repeats more after a crash. Each save is a
+write the majority has to acknowledge, and the next event waits for it. Against a single local node, 2000 events took
+5.7 seconds with every one saved and 1.2 to 1.4 with every tenth; a replica set across a network widens that gap.
 
 The first run saves the server's current time before it opens the stream, so a consumer that stops before its first
 event misses nothing either. A start named in the options is used only while nothing is saved. The stream is opened by
@@ -2453,9 +2465,10 @@ A position is good for as long as the server's oplog reaches back to it. On a co
 that, `follow` fails with the server's error `286`, `ChangeStreamHistoryLost`. `positions.clear(name)` then starts it
 from now, and what happened in between has to be read from the collection itself.
 
-A name belongs to one consumer at a time and to one stream. Two running under the same name overwrite each other's
-position, and the one that saves last decides what is repeated after a restart. Use another name when you change what
-the stream selects.
+A name belongs to one consumer at a time and to one stream. The consumer that began last owns the position: the one
+before it can no longer save, so it cannot put back an older one, and its `follow` fails with `WatchPositionTaken` at
+its next save. `clear` does the same to a consumer that is running. Use another name when you change what the stream
+selects.
 
 With a lease, one replica follows the stream and another takes over when it stops. Try again only after what can pass,
 a lost lease or an unreachable server. A document that does not decode, a missing permission or a history that is gone
@@ -2466,12 +2479,16 @@ def mailer(leases: Leases[IO], positions: WatchPositions[IO, S]): IO[Unit] =
   leases
     .hold("orders-mailer", pod, 30.seconds)(_ => positions.follow("orders-mailer")(orders.watch(_))(mail))
     .void
-    .recover { case _: LeaseLost | _: MongoError.Unavailable => () } >>
+    .recover { case _: LeaseLost | _: WatchPositionTaken | _: MongoError.Unavailable => () } >>
     IO.sleep(5.seconds) >> mailer(leases, positions)
 ```
 
-The old holder may still handle an event and save its position while the new one is at work, which repeats events but
-skips none. Give what the handler does a key of its own, the event's `_id` for a mail, so that a repeat does nothing.
+The old holder may still be handling an event while the new one is at work, so that event is handled twice, and none is
+skipped. Give what the handler does a key of its own, the event's `_id` for a mail, so that a repeat does nothing.
+Without a lease, do not retry on `WatchPositionTaken`: two consumers would keep taking the name from each other.
+
+`begin`, `save` and `clear` are there for a loop of your own. `begin(name)` answers a `WatchRun` with the position to
+start from, and `save(run, position)` answers `false` once that run no longer owns the name.
 
 `WatchPositions[F, S]` is the trait, and `FakeWatchPositions` in the testkit keeps the positions in memory. Hand its
 `follow` any stream of `ChangeEvent`s to test a handler.
@@ -2618,8 +2635,8 @@ and `given RsBridge[F, S]` (Reactive-Streams `Publisher` → `F`/`S`):
 | `mongo4s-kyo` | `A < (Async & Abort[Throwable])` | `kyo.Stream` | via `kyo-reactive-streams` |
 | `mongo4s-rapid` | `rapid.Task` | `rapid.Stream` | |
 
-Beyond the members a runtime has to supply, `Effect` carries defaults it may override with its own: `monotonic`,
-`sleep` — the pause between transaction retries — and `race`, which `Leases.hold` needs and whose default refuses. All four backends sleep on the runtime's scheduler rather than a
+Beyond the members a runtime has to supply, `Effect` carries defaults it may override with its own: `monotonic` and
+`sleep`, the pause between transaction retries. All four backends sleep on the runtime's scheduler rather than a
 blocked thread; `cats` and `zio` also read the runtime's clock for `monotonic`, while `kyo` and `rapid` keep the
 default, `System.nanoTime`, which a test clock of theirs does not move.
 
@@ -2627,6 +2644,16 @@ The four agree on what an error is. A function passed to `map` or `flatMap` that
 throws, fail the effect, so `attempt` sees it. On `zio` that means a throw is a failure rather than a defect, and a
 defect — a `ZIO.die` of your own — is never recovered by `attempt` or `handleErrorWith`: it rolls back a transaction
 on its way out, since a finalizer sees it as `Errored`, and leaves `withTransaction` a defect still.
+
+For a runtime of your own, two members ask for more than their types say.
+
+* **`Effect.race(left, right)`** runs both at once and ends with the first to finish, a failure included. The other is
+  interrupted, and so are both when the race itself is cancelled from outside. Waiting for the loser's finalizers is
+  better but not required: `cats` and `zio` wait, `kyo` and `rapid` do not. `Leases.hold` depends on this one.
+* **`RsBridge.foldChunks(stream, chunkSize, initial)(step)`** takes the elements in order, at most `chunkSize` at a
+  time, and starts a step only after the one before it succeeded. A step that fails ends the fold with its error and
+  stops the stream, which closes the cursor. It may wait for a chunk to fill, so with a `chunkSize` of 1 each element
+  has to arrive as soon as the stream has it: that is how `WatchPositions.follow` reads a quiet change stream.
 
 `MongoClient.fromClient`/`fromSettings`/`fromConnectionString` return a bare `F[MongoClient[F, S]]` — you own calling
 `.close`. Every runtime module also ships `MongoClientResource` with the same three constructor names, wrapped in
@@ -2705,9 +2732,13 @@ the other single-result publishers that it guards.
 
 The driver reports its operations, commands and transactions to a Micrometer `ObservationRegistry`, and needs no help
 from mongo4s for it. Add `io.micrometer:micrometer-observation`, pass the registry in the settings, and build the
-client with `fromSettings`:
+client with `fromSettings`. The registry does nothing until it has a handler, so give it one; this one prints each span:
 
 ```scala
+// libraryDependencies += "io.micrometer" % "micrometer-observation" % "1.17.1"
+val registry = ObservationRegistry.create()
+registry.observationConfig().observationHandler(ObservationTextPublisher(println(_)))
+
 MongoClientSettings
   .builder()
   .applyConnectionString(ConnectionString(uri))
@@ -2772,9 +2803,11 @@ compiler has to do without.
 whose kyo dependency ships Java 25 class files and so needs JDK 25 at runtime as well as to build. Building the
 project itself needs JDK 25 throughout.
 
-**MongoDB.** The integration suite runs against MongoDB 8.2, and Atlas Search against the `mongodb-atlas-local` 8.2
+**MongoDB.** The integration suite runs against MongoDB 7.0, 8.2 and 9.0, and Atlas Search against the `mongodb-atlas-local` 8.2
 image. A few operations need a newer server than the driver's minimum: `$median`/`$percentile` and the ranking
-accumulators need 7.0, and the client-level `bulkWrite` and a `sort` on `updateOne`/`replaceOne` need 8.0.
+accumulators need 7.0, and the client-level `bulkWrite`, a `sort` on `updateOne`/`replaceOne` and a `hint` on
+`distinct` need 8.0. From 9.0 on, `dropIndex` of an index that does not exist succeeds; `FakeMongoCollection` still
+refuses it, as older servers do.
 
 ### Compatibility
 

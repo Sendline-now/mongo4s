@@ -31,7 +31,7 @@ final class RepositoryBulkItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, B
   import RepositoryBulkItSpec.Person
   import RepositoryBulkItSpec.Person.given
 
-  private val container = new MongoDBContainer("mongo:8.2").withReplicaSet()
+  private val container = new MongoDBContainer(MongoImage.Name).withReplicaSet()
 
   override def beforeAll(): Unit = container.start()
   override def afterAll(): Unit  = container.stop()

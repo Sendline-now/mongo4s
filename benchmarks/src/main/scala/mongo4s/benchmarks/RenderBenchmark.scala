@@ -44,6 +44,9 @@ object RenderBenchmark:
       priorityLevel: Int,
   )
 
+  val conditions: List[Filter[Doc]] = List.tabulate(250)(n => Field.of[Doc](_.eventId).equalTo(n.toLong))
+  val changes: List[Update[Doc]]    = List.tabulate(250)(n => Field.of[Doc](_.eventId).set(n.toLong))
+
   val filter: Filter[Doc] =
     Field.of[Doc](_.eventId).in(List(1L, 2L, 3L)) &&
       Field.of[Doc](_.tournamentId).equalTo(7L) &&
@@ -75,6 +78,11 @@ class RenderBenchmark:
 
   @Benchmark def renderFilter: BsonDocument = filter.toBson(FieldNaming.snakeCase)
   @Benchmark def renderUpdate: BsonDocument = update.toBson(FieldNaming.snakeCase)
+
+  @Benchmark def buildFilterAtOnce: Filter[Doc]  = Filter.and(conditions*)
+  @Benchmark def buildFilterByChain: Filter[Doc] = conditions.reduce(_ && _)
+  @Benchmark def buildUpdateAtOnce: Update[Doc]  = Update.combine(changes*)
+  @Benchmark def buildUpdateByChain: Update[Doc] = changes.reduce(_.and(_))
 
   @Benchmark def inThousandOpaqueIds: BsonDocument = opaqueId.in(opaqueIds).toBson(FieldNaming.identity)
   @Benchmark def inThousandStrings: BsonDocument   = plainId.in(plainIds).toBson(FieldNaming.identity)

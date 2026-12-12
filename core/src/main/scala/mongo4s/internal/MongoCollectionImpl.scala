@@ -227,11 +227,11 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
       decoder: BsonDocumentDecoder[B],
   ): AggregateQuery[F, S, B] =
     AggregateQueryImpl(
-      source = AggregateQueryImpl.over(underlying),
+      documents = AggregateQueryImpl.over(underlying),
+      typed = None,
+      decoder = decoder,
       pipeline = pipeline,
       naming = naming,
-      decoder = decoder,
-      allowDiskUse = None,
       session = session,
     )
 
@@ -387,9 +387,10 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
 
   private def query(filter: Filter[A], session: Option[ClientSession]): FindQuery[F, S, A] =
     FindQueryImpl(
-      collection = underlying,
-      naming = naming,
+      documents = underlying,
+      typed = None,
       codec = codec,
+      naming = naming,
       filter = filter,
       sort = Sort.empty,
       projection = Projection.empty,

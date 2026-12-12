@@ -10,7 +10,8 @@ import fs2.Stream
 import cats.effect.IO
 import cats.effect.unsafe.implicits.given
 import com.mongodb.client.model.changestream.OperationType
-import org.bson.{BsonDocument, BsonInt32, BsonString, BsonTimestamp}
+import org.bson.types.ObjectId
+import org.bson.{BsonDocument, BsonInt32, BsonObjectId, BsonString, BsonTimestamp}
 
 import mongo4s.cats.CatsStream
 import mongo4s.testkit.FakeWatchPositions
@@ -36,11 +37,11 @@ final class WatchPositionsSpec extends AnyWordSpec, Matchers:
   private final class Recording(fake: FakeWatchPositions[IO, S]) extends WatchPositions[IO, S]:
     val saved = AtomicReference(List.empty[WatchPosition])
 
-    def begin(name: String): IO[WatchPosition]                = fake.begin(name)
-    def current(name: String): IO[Option[WatchPosition]]      = fake.current(name)
-    def clear(name: String): IO[Boolean]                      = fake.clear(name)
-    def save(name: String, position: WatchPosition): IO[Unit] =
-      IO(saved.updateAndGet(_ :+ position)) *> fake.save(name, position)
+    def begin(name: String, start: Option[WatchPosition]): IO[WatchRun] = fake.begin(name, start)
+    def current(name: String): IO[Option[WatchPosition]]                = fake.current(name)
+    def clear(name: String): IO[Boolean]                                = fake.clear(name)
+    def save(run: WatchRun, position: WatchPosition): IO[Boolean]       =
+      IO(saved.updateAndGet(_ :+ position)) *> fake.save(run, position)
 
   private def after(ns: Int*): List[WatchPosition] = ns.toList.map(n => WatchPosition.After(token(n)))
 
@@ -58,7 +59,7 @@ final class WatchPositionsSpec extends AnyWordSpec, Matchers:
     "start after the saved token, whatever start the options name" in {
       val fake   = positions
       val opened = AtomicReference(Option.empty[WatchOptions[Int]])
-      fake.save("feed", WatchPosition.After(token(7))).unsafeRunSync()
+      fake.begin("feed", Some(WatchPosition.After(token(7)))).unsafeRunSync()
 
       fake
         .follow[Int, Int]("feed", WatchOptions.default[Int].startingAt(BsonTimestamp(1, 1))) { options => opened.set(Some(options)); Stream.empty }(_ => IO.unit)
@@ -67,7 +68,7 @@ final class WatchPositionsSpec extends AnyWordSpec, Matchers:
       opened.get.map(options => (options.startAfter, options.startAtOperationTime)) shouldBe Some((Some(token(7)), None))
     }
 
-    "start where the options say when nothing is saved yet" in {
+    "start where the options say when nothing is saved yet, and save that" in {
       val fake   = positions
       val opened = AtomicReference(Option.empty[WatchOptions[Int]])
 
@@ -76,6 +77,33 @@ final class WatchPositionsSpec extends AnyWordSpec, Matchers:
         .unsafeRunSync()
 
       opened.get.flatMap(_.startAtOperationTime) shouldBe Some(BsonTimestamp(1, 1))
+      fake.current("feed").unsafeRunSync() shouldBe Some(WatchPosition.At(BsonTimestamp(1, 1)))
+    }
+
+    "stop, and leave the position alone, once another reader has begun under its name" in {
+      val recording = Recording(positions)
+      val handled   = AtomicReference(List.empty[Int])
+      val taken     = AtomicReference(Option.empty[WatchRun])
+
+      def handle(event: ChangeEvent[Int]): IO[Unit] =
+        IO(handled.updateAndGet(_ ++ event.fullDocument)) *>
+          IO.whenA(event.fullDocument.contains(2))(recording.begin("feed").flatMap(run => IO(taken.set(Some(run)))))
+
+      val stopped = recording.follow[Int, Int]("feed")(_ => Stream.range(1, 5).map(event))(handle).attempt.unsafeRunSync()
+
+      stopped.left.map { case taken: WatchPositionTaken => taken.name } shouldBe Left("feed")
+      handled.get shouldBe List(1, 2)
+      recording.saved.get shouldBe after(1, 2)
+      recording.current("feed").unsafeRunSync().toList shouldBe after(1)
+      recording.save(taken.get.get, after(9).head).unsafeRunSync() shouldBe true
+    }
+
+    "stop when its position is cleared under it" in {
+      val fake = positions
+
+      val stopped = fake.follow[Int, Int]("feed")(_ => Stream.range(1, 5).map(event))(_ => fake.clear("feed").void).attempt.unsafeRunSync()
+
+      stopped.left.toOption.get shouldBe a[WatchPositionTaken]
       fake.current("feed").unsafeRunSync() shouldBe None
     }
 
@@ -107,13 +135,15 @@ final class WatchPositionsSpec extends AnyWordSpec, Matchers:
 
   "a saved position" should {
     "read back as it was written" in {
-      val saved = List(SavedPosition("a", WatchPosition.After(token(1))), SavedPosition("b", now))
+      val saved = List(SavedPosition("a", ObjectId(), WatchPosition.After(token(1))), SavedPosition("b", ObjectId(), now))
 
       saved.map(SavedPosition.codec.encode).map(SavedPosition.codec.decode) shouldBe saved.map(Right(_))
     }
 
     "be refused when it holds neither a token nor a time" in {
-      SavedPosition.codec.decode(BsonDocument("_id", BsonString("a")).append("token", BsonInt32(1))).isLeft shouldBe true
-      SavedPosition.codec.decode(BsonDocument("_id", BsonString("a"))).isLeft shouldBe true
+      val unplaced = BsonDocument("_id", BsonString("a")).append("run", BsonObjectId(ObjectId()))
+
+      SavedPosition.codec.decode(unplaced).isLeft shouldBe true
+      SavedPosition.codec.decode(unplaced.append("token", BsonInt32(1))).isLeft shouldBe true
     }
   }
