@@ -34,22 +34,25 @@ enum Projection[E]:
       case Everything(_) => BsonDocument()
 
       case Include(fields, withId, sliced, computed) =>
-        val plain      = fields.filterNot(path => sliced.exists(_._1 == path))
-        val included   = plain.foldLeft(BsonDocument()) { (acc, path) =>
+        val plain       = fields.filterNot(path => sliced.exists(_._1 == path))
+        val included    = plain.foldLeft(BsonDocument()) { (acc, path) =>
           acc.append(path.render(naming), BsonInt32(1))
         }
         computed.foreach(field => included.append(field.path.render(naming), field.expression.toBson(naming)))
-        val onlySliced = plain.isEmpty && computed.isEmpty && sliced.nonEmpty
+        val nothingElse = plain.isEmpty && computed.isEmpty
+        val idIsAsked   = included.containsKey(BsonField.Id)
 
-        (withId, onlySliced) match
-          case (true, true)   => included.append(Projection.IdPath.render(naming), BsonInt32(1))
-          case (true, false)  => included
-          case (false, true)  =>
+        (withId, nothingElse) match
+          case (true, true) if sliced.nonEmpty => included.append(Projection.IdPath.render(naming), BsonInt32(1))
+          case (true, _)                       => included
+          case (false, true)                   =>
             throw IllegalArgumentException(
-              "a projection that keeps only sliced fields has to keep _id or include another field, " +
-                "or the server returns every field"
+              "a projection without _id has to include a field that is not only sliced, or the server returns every field"
             )
-          case (false, false) => included.append(Projection.IdPath.render(naming), BsonInt32(0))
+          case (false, false)                  =>
+            if idIsAsked
+            then included
+            else included.append(Projection.IdPath.render(naming), BsonInt32(0))
 
       case Exclude(fields, _) =>
         fields.foldLeft(BsonDocument()) { (acc, path) =>
@@ -85,7 +88,7 @@ object Projection:
     def include[A](field: Field[E, A]): Include[E] =
       Include(projection.fields :+ field.path, projection.withId, projection.slices, projection.computed)
 
-    def withoutId: Include[E] = Include(projection.fields, withId = false, projection.slices, projection.computed)
+    def withoutId: Include[E] = Include(projection.fields.filterNot(_ == IdPath), withId = false, projection.slices, projection.computed)
 
     def compute(field: Computed[E]): Include[E] = Include(projection.fields, projection.withId, projection.slices, projection.computed :+ field)
 

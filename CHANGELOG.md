@@ -8,12 +8,36 @@ Notable changes per release. Breaking changes and how to migrate are in
 This file starts at `2.0.0`. `1.0.0` was released without one, and `1.1.0` was never published — its changes are
 part of `2.0.0` below.
 
-## 6.4.0
+## 7.0.0
 
-Binary compatible with `6.0.0`, `6.1.0`, `6.2.0` and `6.3.0`, checked by MiMa.
+A major release: some calls that used to guess are refused, and some traits ask more of an implementation of your own.
+Most calling code compiles unchanged. [COMPATIBILITY.md](COMPATIBILITY.md) lists what behaves differently. `6.4.0` was
+never published; its changes are part of this release.
+
+### Breaking
+
+- **Methods that threw `UnsupportedOperationException` in an implementation of your own are abstract**, so the compiler
+  reports a missing one: `MongoCollection.withTimeout` and `createIndexesWith`, `MongoDatabase.withTimeout`,
+  `aggregate` and `createView`, `AggregateQuery.commandOption`, `RsBridge.foldChunks`, and `Repository.updateByKeys`,
+  `updateEach`, `upsertKeeping`, `findOneAndReplace` and `findOneAndDelete`.
+- **A lease ends for good.** `renew` and `release` work only while the lease is live. The same owner taking it again
+  after it was released or ran out gets a new token, where it used to keep the old one.
+- **`Update.pull(value)` removes the elements equal to the value.** The server reads a bare document there as a query,
+  so pulling `Item("pen", None)` also removed `Item("pen", Some("gift"))`. Use `pullWhere` to remove by some fields.
+- **`equalTo` a regular expression looks for the expression itself**, not for the strings it matches. Use `regex`.
+- **`Field.of` and `PrimaryKey.of` refuse a selector that does not start from its own parameter.** `_ => other.id`
+  compiled, and gave a key that never read the entity.
+- **A key that does not give one value for each of its fields is refused**, as is a `PrimaryKey.make` with no fields.
+  The parts left over were dropped, and a filter with fewer conditions matches other documents.
+- **`Field.at(key)` refuses a map key with a dot, a leading `$`, or no characters.** The path meant something else.
+- **`withTimeout`, `ping` and `pingOrRaise` refuse a positive duration below a millisecond.** The driver rounded it to
+  zero, which lifts the limit. `RsBridgeConfig.withTimeout` refuses zero and less.
 
 ### Added
 
+- **`upsertKeeping` keeps a nested field.** Keeping `profile.score` sets the other fields of `profile` one by one. It
+  used to overwrite the whole of `profile`, the kept field included. A path that cannot be kept, one into an array for
+  example, fails the call before anything is written.
 - **`AggregateQuery.commandOption(name, value)`** and **`WatchOptions.withCommandOption(name, value)`** set a field of
   the `aggregate` command that has no method of its own. A name the driver keeps for itself is refused in `F`, and the
   testkit's fake refuses all of them, since it cannot know what one does to the answer.
@@ -27,9 +51,6 @@ Binary compatible with `6.0.0`, `6.1.0`, `6.2.0` and `6.3.0`, checked by MiMa.
   commit quorum, and **`Index.withGeoBits` and `withGeoBounds`** for a 2d index. The server drops those two from an
   index of any other kind, so they are refused there.
 
-The new methods on `AggregateQuery`, `MongoCollection` and `MongoDatabase` carry a body that refuses, so an
-implementation of your own keeps compiling.
-
 ### Changed
 
 - MongoDB driver `5.17.0`, from `5.15.0`. It fixes CVE-2026-141347, remote code execution through the class names that
@@ -38,6 +59,12 @@ implementation of your own keeps compiling.
 
 ### Fixed
 
+- **A value is never run as a condition.** `equalTo`, `contains` and the repository's `…ByField` methods render a
+  document as `$eq`. Before, `equalTo(Map("$ne" -> "x"))` on a `Map[String, String]` field matched every document, and
+  `deleteByField` would have deleted them. `push` and `addToSet` add a document with a `$each` key as one element.
+- **`selectAs` reads a field stored as `_id`.** It asked the server to leave `_id` out, so the read failed.
+- **A repository raises in `F` what a codec or a key throws**, when the effect runs, instead of where it is built.
+- **The fake compares documents and arrays as the server does**: fields in order, and numbers across widths at any depth.
 - **On `cats`, a stream that is cancelled while it waits for an element stops at once.** `cancel`, `timeout` and
   `interruptWhen` used to wait for the next element, so a change stream with nothing to report could not be stopped,
   and a `find(...).stream` could not be stopped before the server answered. fs2's bridge waits in a way that cannot be

@@ -125,25 +125,16 @@ trait Repository[F[*], S[*], E, K]:
 
   def estimatedCount: F[Long] = count()
 
-  def updateByKeys(keys: List[K], update: Update[E])(using session: Option[ClientSession] = None): F[UpdateResult] =
-    throw Repository.notImplemented(this, "updateByKeys")
+  def updateByKeys(keys: List[K], update: Update[E])(using session: Option[ClientSession] = None): F[UpdateResult]
 
-  def updateEach(updates: Seq[(K, Update[E])])(using session: Option[ClientSession] = None): F[BulkWriteResult] =
-    throw Repository.notImplemented(this, "updateEach")
+  def updateEach(updates: Seq[(K, Update[E])])(using session: Option[ClientSession] = None): F[BulkWriteResult]
 
-  def upsertKeeping(entities: List[E], keep: List[FieldPath])(using session: Option[ClientSession] = None): F[BulkWriteResult] =
-    throw Repository.notImplemented(this, "upsertKeeping")
+  def upsertKeeping(entities: List[E], keep: List[FieldPath])(using session: Option[ClientSession] = None): F[BulkWriteResult]
 
   def findOneAndReplace(entity: E, options: FindOneAndReplaceOptions[E] = FindOneAndReplaceOptions.default[E])(using
       session: Option[ClientSession] = None
-  ): F[Option[E]] =
-    throw Repository.notImplemented(this, "findOneAndReplace")
+  ): F[Option[E]]
 
   def findOneAndDelete(key: K, options: FindOneAndDeleteOptions[E] = FindOneAndDeleteOptions.default[E])(using
       session: Option[ClientSession] = None
-  ): F[Option[E]] =
-    throw Repository.notImplemented(this, "findOneAndDelete")
-
-object Repository:
-  private def notImplemented(repository: Repository[?, ?, ?, ?], method: String): UnsupportedOperationException =
-    UnsupportedOperationException(s"${repository.getClass.getName} does not implement $method; BaseMongoRepository does")
+  ): F[Option[E]]

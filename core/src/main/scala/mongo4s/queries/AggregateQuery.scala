@@ -18,9 +18,7 @@ trait AggregateQuery[F[*], S[*], A]:
   def let(variables: BsonDocument): AggregateQuery[F, S, A]
   def maxAwaitTime(duration: FiniteDuration): AggregateQuery[F, S, A]
   def bypassDocumentValidation(value: Boolean): AggregateQuery[F, S, A]
-
-  def commandOption(name: String, value: BsonValue): AggregateQuery[F, S, A] =
-    throw UnsupportedOperationException(s"${getClass.getName} does not implement commandOption; the queries mongo4s builds do")
+  def commandOption(name: String, value: BsonValue): AggregateQuery[F, S, A]
 
   def explain(verbosity: ExplainVerbosity = ExplainVerbosity.QUERY_PLANNER): F[BsonDocument]
 

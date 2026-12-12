@@ -36,13 +36,11 @@ trait MongoDatabase[F[*], S[*]]:
 
   def createView[A](viewName: String, on: MongoCollection[F, S, A], pipeline: Seq[Stage[A]], collation: Option[Collation] = None)(using
       session: Option[ClientSession] = None,
-  ): F[Unit] =
-    throw UnsupportedOperationException(s"${getClass.getName} does not implement createView; the databases mongo4s opens do")
+  ): F[Unit]
 
   def aggregate[B](pipeline: Seq[Stage[?]], naming: FieldNaming = FieldNaming.identity)(using
       session: Option[ClientSession] = None,
-  )(using BsonDocumentDecoder[B]): AggregateQuery[F, S, B] =
-    throw UnsupportedOperationException(s"${getClass.getName} does not implement aggregate; the databases mongo4s opens do")
+  )(using BsonDocumentDecoder[B]): AggregateQuery[F, S, B]
 
   def runCommand(command: BsonDocument)(using session: Option[ClientSession] = None): F[BsonDocument]
 
@@ -75,8 +73,6 @@ trait MongoDatabase[F[*], S[*]]:
   def withReadConcern(concern: ReadConcern): MongoDatabase[F, S]
   def withWriteConcern(concern: WriteConcern): MongoDatabase[F, S]
   def withReadPreference(preference: ReadPreference): MongoDatabase[F, S]
-
-  def withTimeout(timeout: FiniteDuration): MongoDatabase[F, S] =
-    throw UnsupportedOperationException(s"${getClass.getName} does not implement withTimeout; the databases mongo4s opens do")
+  def withTimeout(timeout: FiniteDuration): MongoDatabase[F, S]
 
   def underlying: RSMongoDatabase

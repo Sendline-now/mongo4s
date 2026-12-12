@@ -68,7 +68,10 @@ enum Filter[E](val key: String):
   def unary_! : Filter[E] = Not(this)
 
   def toBson(naming: FieldNaming): BsonDocument = this match
-    case Eq(path, value)               => if path.isEmpty then BsonDocument("$eq", value) else BsonDocument(path.render(naming), value)
+    case Eq(path, value)               =>
+      if path.isEmpty || Filter.readAsCondition(value)
+      then Filter.operator(naming, path, "$eq", value)
+      else BsonDocument(path.render(naming), value)
     case Ne(path, value)               => Filter.operator(naming, path, key, value)
     case Gt(path, value)               => Filter.operator(naming, path, key, value)
     case Gte(path, value)              => Filter.operator(naming, path, key, value)
@@ -128,6 +131,8 @@ object Filter:
 
   private val MinDistance = "$minDistance"
   private val MaxDistance = "$maxDistance"
+
+  private[operations] def readAsCondition(value: BsonValue): Boolean = value.isDocument || value.isRegularExpression
 
   private def nothing: BsonDocument = BsonDocument(BsonField.Id, BsonDocument("$in", BsonArray()))
 

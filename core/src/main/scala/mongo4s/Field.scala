@@ -36,6 +36,14 @@ object Field:
 
   private val ArrayFilterIdentifier = "[a-z][A-Za-z0-9]*"
 
+  private def mapKey(key: String): String =
+    require(
+      !key.isEmpty && !key.startsWith("$") && !key.contains('.'),
+      s"a path cannot name the map key '$key': MongoDB reads a dot in it as a step into a nested document and a leading $$ as an operator"
+    )
+    key
+  end mapKey
+
   extension [E, A](field: Field[E, A]) def path: FieldPath = field
 
   extension [E, A](field: Field[E, A])(using encoder: BsonEncoder[A])
@@ -75,11 +83,11 @@ object Field:
 
   extension [E, A](field: Field[E, Option[A]]) def setNull: Update[E] = Update.setNull(field)
 
-  extension [E, V](field: Field[E, Map[String, V]]) def at(key: String): Field[E, V] = Field(field.path.stored(key))
+  extension [E, V](field: Field[E, Map[String, V]]) def at(key: String): Field[E, V] = Field(field.path.stored(mapKey(key)))
 
   extension [E, K, V](field: Field[E, Map[K, V]])(using keys: KeyCodec[K])
     @targetName("atKey")
-    def at(key: K): Field[E, V] = Field(field.path.stored(keys.encodeKey(key)))
+    def at(key: K): Field[E, V] = Field(field.path.stored(mapKey(keys.encodeKey(key))))
 
   extension [E, C](field: Field[E, C])
     @targetName("child")

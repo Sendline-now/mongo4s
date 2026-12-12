@@ -1,13 +1,12 @@
 import Dependencies.Versions
-import com.typesafe.tools.mima.core.{ProblemFilters, ReversedMissingMethodProblem}
-import com.typesafe.tools.mima.plugin.MimaKeys.{mimaBinaryIssueFilters, mimaPreviousArtifacts}
+import com.typesafe.tools.mima.plugin.MimaKeys.mimaPreviousArtifacts
 
 import scala.xml.{Elem, Node}
 
 lazy val currentOrganization  = "now.sendline"
 lazy val previousOrganization = "org.mongo4s"
 
-lazy val binaryCompatibleWith = Set((currentOrganization, "6.0.0"), (currentOrganization, "6.1.0"), (currentOrganization, "6.2.0"), (currentOrganization, "6.3.0"))
+lazy val binaryCompatibleWith = Set.empty[(String, String)]
 
 lazy val requiredJdk = 25
 
@@ -29,6 +28,17 @@ lazy val checkedJdk: Int = {
 Global / onLoad := {
   val _ = checkedJdk
   (Global / onLoad).value
+}
+
+lazy val olderJdk: Option[File] = sys.env.get("MONGO4S_TEST_JAVA_HOME").map(file)
+
+lazy val olderJdkSettings = olderJdk.toSeq.flatMap { home =>
+  Seq(
+    Test / fork          := true,
+    Test / javaHome      := Some(home),
+    Test / baseDirectory := (LocalRootProject / baseDirectory).value,
+    Test / testOptions += Tests.Filter(suite => !suite.contains("Kyo") && !suite.startsWith("mongo4s.kyo.")),
+  )
 }
 
 lazy val sourceLevel = settingKey[String]("Scala -source level the build compiles against")
@@ -68,13 +78,13 @@ lazy val relocationSettings = Seq(
   },
 )
 
-lazy val commonSettings = relocationSettings ++ Seq(
+lazy val commonSettings = relocationSettings ++ olderJdkSettings ++ Seq(
   organization           := (if (relocated.value) previousOrganization else currentOrganization),
   organizationName       := "Sendline",
   organizationHomepage   := Some(uri("https://oss.sendline.now/")),
   homepage               := Some(uri("https://oss.sendline.now/mongo4s/")),
   description            := "Mongo client, bson-codecs and repositories for Scala 3",
-  version                := "6.4.0",
+  version                := "7.0.0",
   versionScheme          := Some("semver-spec"),
   scalaVersion           := Versions.scala3,
   parallelExecution      := true,
@@ -257,7 +267,6 @@ lazy val repositories = project
   .settings(
     name := "mongo4s-repositories",
     libraryDependencies ++= Seq(Dependencies.Cats.catsEffect3 % Test, Dependencies.Cats.catsEffect3Testing),
-    mimaBinaryIssueFilters += ProblemFilters.exclude[ReversedMissingMethodProblem]("mongo4s.repositories.Counters.atLeast"),
   )
   .dependsOn(core)
 
@@ -370,11 +379,7 @@ lazy val it = project
     mimaPreviousArtifacts := Set.empty,
     Test / fork           := true,
     parallelExecution     := false,
-    Test / envVars ++= sys.env
-      .get("DOCKER_HOST")
-      .map("DOCKER_HOST" -> _)
-      .orElse(Option.when(scala.util.Properties.isWin)("DOCKER_HOST" -> "tcp://localhost:2375"))
-      .toMap,
+    Test / envVars ++= sys.env.get("DOCKER_HOST").map("DOCKER_HOST" -> _).toMap,
     libraryDependencies ++= Seq(
       Dependencies.Cats.catsEffect3,
       Dependencies.Cats.catsEffect3Testing,

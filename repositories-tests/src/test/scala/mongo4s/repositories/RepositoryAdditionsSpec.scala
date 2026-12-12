@@ -5,6 +5,7 @@ import org.scalatest.matchers.should.Matchers
 import cats.effect.testing.scalatest.AsyncIOSpec
 
 import cats.effect.IO
+import cats.syntax.all.*
 import org.bson.{BsonDocument, BsonInt32, BsonString}
 
 import mongo4s.cats.CatsStream
@@ -111,6 +112,38 @@ final class RepositoryAdditionsSpec extends AsyncWordSpec, AsyncIOSpec, Matchers
         BsonDocument("_id", BsonString("1")).append("name", BsonString("bob")),
         BsonDocument("_id", BsonString("2")),
       )
+    }
+  }
+
+  "upsertKeeping a nested field" should {
+    given PrimaryKey[BsonDocument, String] = PrimaryKey.storedId(_.getString("_id").getValue)
+
+    def doc(json: String) = BsonDocument.parse(json)
+    val score             = List(Field.stored[BsonDocument, Int]("profile.score").path)
+
+    "refuse what it cannot keep before writing anything" in {
+      val repository = FakeRepository[IO, S, BsonDocument, String](batchSize = 1)
+      val fine       = doc("""{"_id": "1", "profile": {"name": "new", "score": 99}}""")
+
+      for
+        array  <- repository.upsertKeeping(List(fine, doc("""{"_id": "2", "profile": [{"score": 1}]}""")), score).attempt
+        dotted <- repository.upsertKeeping(List(fine, doc("""{"_id": "2", "profile": {"a.b": 1, "score": 1}}""")), score).attempt
+      yield
+        array.left.toOption.get shouldBe an[IllegalArgumentException]
+        dotted.left.toOption.get shouldBe an[IllegalArgumentException]
+        repository.fake.snapshot shouldBe Nil
+    }
+  }
+
+  "a repository over a codec that throws" should {
+    "fail in F, when the effect runs" in {
+      given mongo4s.bson.BsonDocumentCodec[Person] = mongo4s.bson.BsonDocumentCodec.make(_ => throw IllegalStateException("codec"), _ => ???)
+
+      val repository = FakeRepository[IO, S, Person, String]()
+      val bob        = Person("1", "bob", 30)
+      val writes     = List(repository.insertIfAbsent(bob).void, repository.upsertKeeping(List(bob), Nil).void, repository.upsert(bob).void)
+
+      writes.traverse(_.attempt).map(_.map(_.left.toOption.map(_.getMessage)) shouldBe List.fill(3)(Some("codec")))
     }
   }
 

@@ -7,28 +7,62 @@
 * Binary compatibility within a major version is checked by [MiMa](https://github.com/lightbend/mima) on every
   build; `versionScheme := "semver-spec"` describes what the artifacts promise.
 * New methods added to `Effect` and `RsBridge` carry default implementations, so implementing either typeclass
-  yourself keeps working across minor releases.
+  yourself keeps working across minor releases. The next major release may make them abstract.
 * Deprecations get at least one minor release before removal.
 * Every deliberate break inside a major version is listed here and carries a matching MiMa exclusion in
-  `build.sbt`, so nothing is waived silently. A major release — `3.0.0`, `4.0.0`, `5.0.0` — has no such exceptions: its
+  `build.sbt`, so nothing is waived silently. A major release — `3.0.0`, `4.0.0`, `5.0.0`, `7.0.0` — has no such exceptions: its
   migration guide below is what the major version covers.
 
-## Upgrading from 6.3.0 to 6.4.0
+## Upgrading from 6.x to 7.0.0
 
-Binary compatible: MiMa checks `6.4.0` against `6.0.0`, `6.1.0`, `6.2.0` and `6.3.0` and finds nothing. Nothing has to
-change in calling code, but a limit you already set may start to apply:
+Recompile: `7.0.0` is not binary compatible with `6.x`. Most calling code needs no edit, but read the first list even
+if it compiles.
 
+### Compiles, and behaves differently
+
+* **Leases.** `renew` answers `None` and `release` answers `false` once the lease was released or ran out. Before, both
+  worked until another owner had taken it. An owner that takes a lease again after it ended gets the next token, where
+  it used to keep its own. Tokens still only go up, so a receiver that refuses older ones needs no change. The stored
+  documents are the same, but replicas on `6.3.0` and `7.0.0` follow different rules while both run.
+* **`Update.pull(value)` removes equal elements only.** It used to remove every element that had the fields of the
+  value, whatever else it had. If you relied on that, write `field.pullWhere(...)`.
+* **`equalTo` with a regular expression value** finds that stored expression. To match strings, use `field.regex`.
 * **`withMaxTime` on `FindOneAndUpdateOptions`, `FindOneAndReplaceOptions` and `FindOneAndDeleteOptions` now works.**
-  Before `6.4.0` the driver dropped it and the operation ran to the end. An operation slower than its limit now fails
-  with `MongoError.ExecutionTimeout` and changes nothing. If you set a limit there, check that it is one you want.
-* **The fake refuses a `collation` on a query when the query runs.** A test that expected
-  `fake.find().collation(value)` itself to throw has to run the query.
+  The driver used to drop it and the operation ran to the end. An operation slower than its limit now fails with
+  `MongoError.ExecutionTimeout` and changes nothing. If you set a limit there, check that it is one you want.
+* **`upsertKeeping` with a nested path, or with a key that is nested**, sets the fields around it one by one. A field of
+  that document which the entity no longer writes stays as stored.
+* **`ping` fails on a timeout below a millisecond** instead of waiting without a limit. `Duration.Zero` still means none.
+* **A repository method raises in `F`** what a codec throws. Code that caught it around the call has to handle the effect.
+* **The fake** compares documents with their fields in order, and refuses a `collation` on a query when the query runs.
+
+### Throws `IllegalArgumentException` now
+
+* `field.at(key)` for a key that contains a dot, starts with `$` or is empty. Read the whole map instead, or reach the
+  entry with `$getField` in `Filter.expr`.
+* `withTimeout` for a positive duration below a millisecond, and `RsBridgeConfig.withTimeout` for zero or less.
+* `PrimaryKey.make` without fields, and the filter of a key whose `fields` do not match its `fieldNames` in number and
+  order.
+* An inclusion projection that leaves nothing but a dropped `_id`. The server read it as "everything except `_id`".
+
+### Stops compiling
+
+* A selector such as `_ => other.id` in `Field.of` or `PrimaryKey.of`. Start it from its own parameter.
+* An implementation of your own, until it has the methods that used to throw `UnsupportedOperationException`:
+
+| Trait | Now abstract |
+| --- | --- |
+| `MongoCollection` | `withTimeout`, `createIndexesWith` |
+| `MongoDatabase` | `withTimeout`, `aggregate`, `createView` |
+| `AggregateQuery` | `commandOption` |
+| `RsBridge` | `foldChunks` |
+| `Repository` | `updateByKeys`, `updateEach`, `upsertKeeping`, `findOneAndReplace`, `findOneAndDelete` |
+
+A `Repository` that extends `BaseMongoRepository` has all of them.
 
 The MongoDB driver moves from `5.15.0` to `5.17.0`. A build that pins `org.mongodb` jars of its own should pin `5.17.0`
 or later: the fixes for CVE-2026-141347 and for `maxTime` came in `5.16.0`, and calling `commandOption` on a driver
-older than `5.17.0` is a `NoSuchMethodError`. `AggregateQuery` gains `commandOption`, `MongoCollection` gains
-`createIndexesWith`, and `MongoDatabase` gains `aggregate` and `createView`. Each carries a body that refuses, so an
-implementation of your own keeps compiling.
+older than `5.17.0` is a `NoSuchMethodError`.
 
 ## Upgrading from 6.2.0 to 6.3.0
 

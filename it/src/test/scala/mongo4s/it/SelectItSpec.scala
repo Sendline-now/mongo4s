@@ -9,7 +9,7 @@ import org.testcontainers.mongodb.MongoDBContainer
 import cats.effect.IO
 
 import mongo4s.bson.{BsonError, FieldNaming}
-import mongo4s.bson.direct.{WireCodec, WireCodecConfig}
+import mongo4s.bson.direct.{WireCodec, WireCodecConfig, stored}
 import mongo4s.cats.CatsStream
 import mongo4s.{Field, MongoClient, MongoCollection}
 
@@ -22,6 +22,8 @@ object SelectItSpec:
   final case class Person(id: String, fullName: String, age: Int, secret: String) derives WireCodec
 
   final case class Contact(id: String, nick: Option[String]) derives WireCodec
+
+  final case class Keyed(@stored("_id") id: String, name: String, age: Int) derives WireCodec
 
 final class SelectItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndAfterAll:
   import SelectItSpec.Person
@@ -97,6 +99,24 @@ final class SelectItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAnd
         case Left(failure: BsonError.DecodingFailure) => failure.error shouldBe BsonError.MissingField("id")
         case other                                    => fail(s"expected a DecodingFailure, got $other")
       }
+    }
+  }
+
+  "selectAs of a field stored as _id" should {
+
+    "read it, alone or beside another, and fetch nothing else" in {
+      val program =
+        for
+          client     <- MongoClient.fromConnectionString[IO, S](container.getConnectionString)
+          database   <- client.getDatabase("select_it")
+          collection <- database.getDirectCollection[SelectItSpec.Keyed]("keyed")
+          _          <- collection.insertOne(SelectItSpec.Keyed("1", "bob", 30))
+          alone      <- collection.find().selectAs[(id: String)].first
+          both       <- collection.find().selectAs[(id: String, name: String)].first
+          without    <- collection.find().selectAs[(name: String)].first
+        yield (alone, both, without)
+
+      program.timeout(30.seconds).asserting(_ shouldBe (Some((id = "1")), Some((id = "1", name = "bob")), Some((name = "bob"))))
     }
   }
 

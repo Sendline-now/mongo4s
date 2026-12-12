@@ -62,7 +62,9 @@ final class FakeMongoCollection[F[*], S[*], E](
   def withWriteConcern(concern: WriteConcern): MongoCollection[F, S, E]        = this
   def withReadPreference(preference: ReadPreference): MongoCollection[F, S, E] = this
 
-  override def withTimeout(timeout: scala.concurrent.duration.FiniteDuration): MongoCollection[F, S, E] = this
+  def withTimeout(timeout: scala.concurrent.duration.FiniteDuration): MongoCollection[F, S, E] =
+    TimeLimit.orUnlimited(timeout, "withTimeout"): Unit
+    this
 
   def snapshot: List[E] = locked(storage.flatMap(codec.decodeDocument(_).toOption).toList)
 
@@ -798,7 +800,7 @@ final class FakeMongoCollection[F[*], S[*], E](
         case Some(value) => setAt(unsetAt(document, storedSegments(path)), storedSegments(to), value)
 
     case Update.Push(path, value) => withArray(document, path)(_ :+ value)
-    case Update.Pull(path, value) => withArray(document, path)(_.filterNot(pulledBy(_, value)))
+    case Update.Pull(path, value) => withArray(document, path)(_.filterNot(BsonOrdering.same(_, value)))
     case Update.Pop(path, first)  =>
       withArray(document, path)(elements => if elements.isEmpty then elements else if first then elements.tail else elements.init)
 
@@ -825,12 +827,6 @@ final class FakeMongoCollection[F[*], S[*], E](
 
     case Update.Pipeline(_) =>
       throw UnsupportedOperationException("FakeMongoCollection: a pipeline update computes from the document on the server, so it is not simulated")
-
-  private def pulledBy(element: BsonValue, value: BsonValue): Boolean =
-    value match
-      case query: BsonDocument =>
-        element.isDocument && query.entrySet.asScala.forall(entry => equals(element.asDocument, mongo4s.FieldPath.literal(entry.getKey), entry.getValue))
-      case _                   => BsonOrdering.same(element, value)
 
   private def withArray(document: BsonDocument, path: mongo4s.FieldPath)(f: List[BsonValue] => List[BsonValue]): BsonDocument =
     val current = reached(document, path) match
@@ -1423,7 +1419,16 @@ private object FakeWriteError:
 
 private object BsonOrdering:
   def same(a: BsonValue, b: BsonValue): Boolean =
-    if a.isNumber && b.isNumber then compareNumbers(a, b) == 0 else a == b
+    (a, b) match
+      case (left: BsonDocument, right: BsonDocument) =>
+        left.size == right.size && left.entrySet.asScala.iterator.zip(right.entrySet.asScala.iterator).forall { (one, other) =>
+          one.getKey == other.getKey && same(one.getValue, other.getValue)
+        }
+      case (left: BsonArray, right: BsonArray)       =>
+        left.size == right.size && left.asScala.iterator.zip(right.asScala.iterator).forall(same(_, _))
+      case _                                         =>
+        if a.isNumber && b.isNumber then compareNumbers(a, b) == 0 else a == b
+  end same
 
   def distinct(values: List[BsonValue]): List[BsonValue] =
     values.foldLeft(List.empty[BsonValue])((kept, value) => if kept.exists(same(_, value)) then kept else value :: kept).reverse

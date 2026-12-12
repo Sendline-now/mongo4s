@@ -2,6 +2,7 @@ package mongo4s.repositories
 
 import scala.reflect.ClassTag
 
+import org.bson.BsonDocument
 import org.bson.types.ObjectId
 import com.mongodb.reactivestreams.client.ClientSession
 
@@ -27,10 +28,10 @@ open class BaseMongoRepository[F[*], S[*], E, K](
   def count(filter: Filter[E])(using session: Option[ClientSession]): F[Long] = collection.count(filter)(using session)
 
   def exists(key: K)(using session: Option[ClientSession]): F[Boolean] =
-    F.map(collection.count(pk.eqFilter(key), CountOptions.default.withLimit(1))(using session))(_ > 0)
+    F.suspend(F.map(collection.count(pk.eqFilter(key), CountOptions.default.withLimit(1))(using session))(_ > 0))
 
   def findOne(key: K)(using session: Option[ClientSession]): F[Option[E]] =
-    collection.find(pk.eqFilter(key))(using session).projection(defaultProjection).first
+    F.suspend(collection.find(pk.eqFilter(key))(using session).projection(defaultProjection).first)
 
   def findMany(keys: List[K])(using session: Option[ClientSession]): F[List[E]] =
     batched(keys.distinct)(chunk => collection.find(pk.inFilter(chunk))(using session).projection(defaultProjection).all)
@@ -40,7 +41,7 @@ open class BaseMongoRepository[F[*], S[*], E, K](
   )(using
       encoder: BsonEncoder[A]
   ): F[List[E]] =
-    findByFilter(fieldEq(field, value), page)(using session)
+    F.suspend(findByFilter(fieldEq(field, value), page)(using session))
 
   def findByFilter(filter: Filter[E], page: Page[E])(using session: Option[ClientSession]): F[List[E]] =
     paged(collection.find(filter)(using session).projection(defaultProjection), page).all
@@ -54,15 +55,14 @@ open class BaseMongoRepository[F[*], S[*], E, K](
     if limit <= 0 || limit == Int.MaxValue
     then F.raiseError(IllegalArgumentException(s"a page has to hold at least one entity and fewer than Int.MaxValue, got $limit"))
     else
-      val bounded = after.fold(filter)(key => Filter.and(filter, pk.afterFilter(key, descending)))
-
-      val rows =
+      val rows = F.suspend {
         collection
-          .find(bounded)(using session)
+          .find(after.fold(filter)(key => Filter.and(filter, pk.afterFilter(key, descending))))(using session)
           .projection(defaultProjection)
           .sort(pk.keyOrder(descending))
           .limit(limit + 1)
           .all
+      }
 
       F.map(rows) { fetched =>
         val items = fetched.take(limit)
@@ -100,18 +100,20 @@ open class BaseMongoRepository[F[*], S[*], E, K](
   end insertMany
 
   def insertIfAbsent(entity: E)(using session: Option[ClientSession]): F[Boolean] =
-    val onInsert = collection.codec.encodeDocument(entity).entrySet.asScala.toList.map { entry =>
-      Update.SetOnInsert[E](FieldPath(List(FieldPath.Segment.Stored(entry.getKey))), entry.getValue)
-    }
+    F.suspend {
+      val onInsert = collection.codec.encodeDocument(entity).entrySet.asScala.toList.map { entry =>
+        Update.SetOnInsert[E](FieldPath.empty.stored(entry.getKey), entry.getValue)
+      }
 
-    F.map(collection.updateOne(pk.eqFilter(pk.key(entity)), Update.Combine(onInsert), UpdateOptions.upsert)(using session))(_.wasUpserted)
+      F.map(collection.updateOne(pk.eqFilter(pk.key(entity)), Update.Combine(onInsert), UpdateOptions.upsert)(using session))(_.wasUpserted)
+    }
   end insertIfAbsent
 
   def replace(entity: E, condition: Filter[E])(using session: Option[ClientSession]): F[UpdateResult] =
-    collection.replaceOne(Filter.and(pk.eqFilter(pk.key(entity)), condition), entity)(using session)
+    F.suspend(collection.replaceOne(Filter.and(pk.eqFilter(pk.key(entity)), condition), entity)(using session))
 
   def upsert(entity: E)(using session: Option[ClientSession]): F[UpdateResult] =
-    collection.replaceOne(pk.eqFilter(pk.key(entity)), entity, ReplaceOptions.upsert)(using session)
+    F.suspend(collection.replaceOne(pk.eqFilter(pk.key(entity)), entity, ReplaceOptions.upsert)(using session))
 
   def upsertMany(entities: List[E])(using session: Option[ClientSession]): F[BulkWriteResult] =
     batchedResults(entities)(chunk =>
@@ -123,17 +125,17 @@ open class BaseMongoRepository[F[*], S[*], E, K](
   )(using
       encoder: BsonEncoder[A]
   ): F[UpdateResult] =
-    collection.updateOne(pk.eqFilter(key), Update.set(field, value))(using session)
+    F.suspend(collection.updateOne(pk.eqFilter(key), Update.set(field, value))(using session))
 
   def updateOne(key: K, update: Update[E], options: UpdateOptions)(using session: Option[ClientSession]): F[UpdateResult] =
-    collection.updateOne(pk.eqFilter(key), update, options)(using session)
+    F.suspend(collection.updateOne(pk.eqFilter(key), update, options)(using session))
 
   def updateByField[A](field: Field[E, A], value: A, update: Update[E])(using
       session: Option[ClientSession]
   )(using
       encoder: BsonEncoder[A]
   ): F[UpdateResult] =
-    updateByFilter(fieldEq(field, value), update)(using session)
+    F.suspend(updateByFilter(fieldEq(field, value), update)(using session))
 
   def updateByFilter(filter: Filter[E], update: Update[E])(using session: Option[ClientSession]): F[UpdateResult] =
     collection.updateMany(filter, update)(using session)
@@ -148,7 +150,7 @@ open class BaseMongoRepository[F[*], S[*], E, K](
       then options.withProjection(defaultProjection)
       else options
 
-    collection.findOneAndUpdate(pk.eqFilter(key), update, projected)(using session)
+    F.suspend(collection.findOneAndUpdate(pk.eqFilter(key), update, projected)(using session))
   end findOneAndUpdate
 
   def bulkWrite(commands: Seq[WriteCommand[E]], options: BulkWriteOptions)(using session: Option[ClientSession]): F[BulkWriteResult] =
@@ -168,31 +170,33 @@ open class BaseMongoRepository[F[*], S[*], E, K](
 
   override def findOneAndReplace(entity: E, options: FindOneAndReplaceOptions[E])(using session: Option[ClientSession]): F[Option[E]] =
     val projected = if options.projection.isEmpty then options.withProjection(defaultProjection) else options
-    collection.findOneAndReplace(pk.eqFilter(pk.key(entity)), entity, projected)(using session)
+    F.suspend(collection.findOneAndReplace(pk.eqFilter(pk.key(entity)), entity, projected)(using session))
 
   override def findOneAndDelete(key: K, options: FindOneAndDeleteOptions[E])(using session: Option[ClientSession]): F[Option[E]] =
     val projected = if options.projection.isEmpty then options.withProjection(defaultProjection) else options
-    collection.findOneAndDelete(pk.eqFilter(key), projected)(using session)
+    F.suspend(collection.findOneAndDelete(pk.eqFilter(key), projected)(using session))
 
   override def upsertKeeping(entities: List[E], keep: List[FieldPath])(using session: Option[ClientSession]): F[BulkWriteResult] =
-    val kept = (keep ++ pk.keyPaths).map(_.render(collection.naming)).toSet + BsonField.Id
+    F.suspend {
+      val kept = List(BsonField.Id) :: (keep ++ pk.keyPaths).map(_.render(collection.naming).split('.').toList)
 
-    def merged(entity: E): Update[E] =
-      val fields = collection.codec.encodeDocument(entity).entrySet.asScala.toList
-      val sets   = fields.filterNot(entry => kept(entry.getKey)).map(entry => Update.Set[E](FieldPath.literal(entry.getKey), entry.getValue))
+      val commands = entities.map { entity =>
+        val key     = pk.key(entity)
+        val sets    = BaseMongoRepository.settingAllBut[E](collection.codec.encodeDocument(entity), kept, FieldPath.empty)
+        val changes =
+          if sets.nonEmpty
+          then sets
+          else pk.keyPaths.zip(pk.fields(key).toList).map((path, entry) => Update.SetOnInsert[E](path, entry._2))
 
-      if sets.nonEmpty
-      then Update.Combine(sets)
-      else Update.Combine(pk.keyPaths.zip(pk.fields(pk.key(entity)).toList).map((path, entry) => Update.SetOnInsert[E](path, entry._2)))
-    end merged
+        WriteCommand.updateOne(pk.eqFilter(key), Update.Combine(changes), UpdateOptions.upsert)
+      }
 
-    batchedResults(entities)(chunk =>
-      collection.bulkWrite(chunk.map(entity => WriteCommand.updateOne(pk.eqFilter(pk.key(entity)), merged(entity), UpdateOptions.upsert)))(using session)
-    )
+      batchedResults(commands)(chunk => collection.bulkWrite(chunk)(using session))
+    }
   end upsertKeeping
 
   def deleteOne(key: K)(using session: Option[ClientSession]): F[DeleteResult] =
-    collection.deleteOne(pk.eqFilter(key))(using session)
+    F.suspend(collection.deleteOne(pk.eqFilter(key))(using session))
 
   def deleteMany(keys: List[K])(using session: Option[ClientSession]): F[DeleteResult] =
     F.map(batchedList(keys.distinct)(chunk => collection.deleteMany(pk.inFilter(chunk))(using session)))(results => DeleteResult(results.map(_.deletedCount).sum))
@@ -202,7 +206,7 @@ open class BaseMongoRepository[F[*], S[*], E, K](
   )(using
       encoder: BsonEncoder[A]
   ): F[DeleteResult] =
-    deleteByFilter(fieldEq(field, value))(using session)
+    F.suspend(deleteByFilter(fieldEq(field, value))(using session))
 
   def deleteByFilter(filter: Filter[E])(using session: Option[ClientSession]): F[DeleteResult] =
     collection.deleteMany(filter)(using session)
@@ -224,10 +228,10 @@ open class BaseMongoRepository[F[*], S[*], E, K](
     page.limit.fold(skipped)(skipped.limit)
 
   protected def batched[A, B](values: List[A])(f: List[A] => F[List[B]]): F[List[B]] =
-    Effect.flatTraverse(values.grouped(batchSize).toList)(f)
+    F.suspend(Effect.flatTraverse(values.grouped(batchSize).toList)(f))
 
   protected def batchedList[A, B](values: List[A])(f: List[A] => F[B]): F[List[B]] =
-    Effect.flatTraverse(values.grouped(batchSize).toList)(chunk => F.map(f(chunk))(List(_)))
+    F.suspend(Effect.flatTraverse(values.grouped(batchSize).toList)(chunk => F.map(f(chunk))(List(_))))
 
   protected def batchedResults[A](values: List[A])(f: List[A] => F[BulkWriteResult]): F[BulkWriteResult] =
     def step(chunks: List[List[A]], offset: Int, done: BulkWriteResult): F[BulkWriteResult] =
@@ -244,13 +248,40 @@ open class BaseMongoRepository[F[*], S[*], E, K](
             step(rest, offset + chunk.size, BulkWriteResult.combine(List(done, result.shiftUpsertedIds(offset))))
           }
 
-    step(values.grouped(batchSize).toList, 0, BulkWriteResult.none)
+    F.suspend(step(values.grouped(batchSize).toList, 0, BulkWriteResult.none))
   end batchedResults
 
 object BaseMongoRepository:
   val DefaultBatchSize: Int = 500
 
   private val IdIndex = "_id_"
+
+  private def settingAllBut[E](document: BsonDocument, kept: List[List[String]], under: FieldPath): List[Update[E]] =
+    document.entrySet.asScala.toList.flatMap { entry =>
+      val name  = entry.getKey
+      val path  = under.stored(name)
+      val inner = kept.collect { case `name` :: rest => rest }
+
+      if !under.isEmpty && (name.isEmpty || name.startsWith("$") || name.contains('.'))
+      then
+        throw IllegalArgumentException(
+          s"upsertKeeping sets the fields beside a kept one by path, and no path can name '$name' under ${under.render(FieldNaming.identity)}"
+        )
+
+      if inner.isEmpty
+      then List(Update.Set[E](path, entry.getValue))
+      else if inner.contains(Nil)
+      then Nil
+      else
+        entry.getValue match
+          case nested: BsonDocument => settingAllBut(nested, inner, path)
+          case other                =>
+            throw IllegalArgumentException(
+              s"upsertKeeping cannot keep ${inner.map(_.mkString(".")).mkString(", ")} inside ${path.render(FieldNaming.identity)}, " +
+                s"which is written as ${other.getBsonType}, not as a document"
+            )
+    }
+  end settingAllBut
 
   def create[F[*], S[*], E, K](
       database: MongoDatabase[F, S],

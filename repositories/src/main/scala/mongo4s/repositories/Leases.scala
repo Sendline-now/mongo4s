@@ -57,13 +57,13 @@ open class MongoLeases[F[*], S[*]](protected val collection: MongoCollection[F, 
 
   def acquire(name: String, owner: String, ttl: FiniteDuration): F[Option[Lease]] =
     withTtl(ttl) {
-      val sameHand = ownerField.expr.equalTo(Expr.lit(owner))
-      val free     = sameHand || expiresAtField.expr.lte(Expr.now)
-      val taken    =
+      val expired = expiresAtField.expr.lte(Expr.now)
+      val free    = expired || ownerField.expr.equalTo(Expr.lit(owner))
+      val taken   =
         Update.pipeline(
           Stage.addFields[Lease](
             Lease.OwnerField     := Expr.cond(free, Expr.lit(owner), ownerField.expr),
-            Lease.TokenField     := Expr.cond(free && !sameHand, tokenField.expr.orElse(Expr.lit(0L)) + Expr.lit(1L), tokenField.expr),
+            Lease.TokenField     := Expr.cond(expired, tokenField.expr.orElse(Expr.lit(0L)) + Expr.lit(1L), tokenField.expr),
             Lease.ExpiresAtField := Expr.cond(free, expiresAfter(ttl), expiresAtField.expr),
           )
         )
@@ -86,10 +86,12 @@ open class MongoLeases[F[*], S[*]](protected val collection: MongoCollection[F, 
     F.map(collection.updateOne(held(lease), Update.pipeline(Stage.addFields[Lease](Lease.ExpiresAtField := Expr.now))))(_.matchedCount > 0)
 
   def current(name: String): F[Option[Lease]] =
-    collection.find(nameField.equalTo(name) && Filter.expr(expiresAtField.expr.gt(Expr.now))).first
+    collection.find(nameField.equalTo(name) && live).first
+
+  private def live: Filter[Lease] = Filter.expr(expiresAtField.expr.gt(Expr.now))
 
   private def held(lease: Lease): Filter[Lease] =
-    nameField.equalTo(lease.name) && ownerField.equalTo(lease.owner) && tokenField.equalTo(lease.token)
+    nameField.equalTo(lease.name) && ownerField.equalTo(lease.owner) && tokenField.equalTo(lease.token) && live
 
   private def expiresAfter(ttl: FiniteDuration): Expr[Any, Instant] =
     Expr.now.plus(DateUnit.Millisecond, Expr.lit(ttl.toMillis))

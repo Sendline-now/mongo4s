@@ -62,12 +62,13 @@ third-party codec library, nothing beyond `mongo4s-core`, which brings it in:
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "mongo4s-cats"           % "6.4.0", // mongo4s-core + cats-effect integration
-  "now.sendline" %% "mongo4s-bson-direct"    % "6.4.0", // ast-free bson codecs
-  "now.sendline" %% "mongo4s-bson-cats-data" % "6.4.0", // if you need NonEmptyList etc. codec instances
-  "now.sendline" %% "mongo4s-repositories"   % "6.4.0", // if you need auto-generated CRUD repository ops for your model
+  "now.sendline" %% "mongo4s-cats"         % "7.0.0", // mongo4s-core, the bson-direct codecs and cats-effect
+  "now.sendline" %% "mongo4s-repositories" % "7.0.0", // the CRUD repository used below
 )
 ```
+
+`mongo4s-bson-cats-data` adds codecs for `NonEmptyList` and the rest of `cats.data`. The library needs Scala 3.9 or
+newer and JDK 17 or newer, 25 for `mongo4s-kyo`.
 
 ```scala
 import cats.effect.{IO, IOApp}
@@ -93,7 +94,8 @@ object Main extends IOApp.Simple:
 
         users = BaseMongoRepository(collection)
 
-        _ <- users.insertOne(User("1", "Alice", 30))
+        _ <- users.ensureKeyIndex // a key other than _id is unique only with its index
+        _ <- users.upsert(User("1", "Alice", 30))
         alice <- users.findOne("1")
         adults <- users.findByFilter(Field.of[User, Int](_.age).gte(18))
       yield ()
@@ -195,7 +197,8 @@ a collection derived this way keeps the codec it was opened with — including t
 
 `withTimeout(duration)` does the same for the driver's client-side operation timeout (`timeoutMS`): every operation
 through the handle — server selection, the command and reading its cursor — has that long in all, and one that runs
-out fails as `MongoError.ExecutionTimeout`. `Duration.Zero` means no limit; set on a database, it is inherited by the
+out fails as `MongoError.ExecutionTimeout`. `Duration.Zero` means no limit, and a positive duration below a millisecond
+is refused, since the driver would round it to zero. Set on a database, it is inherited by the
 collections opened from it. The fake accepts it and ignores it, as it ignores `maxTime`.
 
 ```scala
@@ -360,6 +363,15 @@ The empty lists answer what the server answers: `in(Nil)` matches nothing, `notI
 `containsAll(Nil)` matches nothing, the way `$all: []` does — no document is ever counted as containing all of an
 empty list.
 
+Build a filter of many conditions with `Filter.and(conditions*)` or `Filter.or(conditions*)` and an update of many
+changes with `Update.combine(changes*)`. A chain of `&&`, `||` or `and` copies what it has so far at every step, which
+shows from a few hundred conditions on.
+
+A value is compared as a value. `equalTo` on a document or a regular expression renders as `$eq`, so a key like
+`$ne` in a `Map` that came from outside stays a key and is not run as an operator. The server has no such form inside
+`in`, `notIn` and `containsAll`: a regular expression in their list matches strings, as `$in` documents. `Filter.Raw`
+and `commandOption` send what they are given, so keep outside input away from them.
+
 Matching nothing renders as `{"_id": {"$in": []}}`, and so do `Filter.Or(Nil)` and `!Filter.all`. Every collection
 has an index on `_id`, so the server answers it without scanning the collection, whichever field the empty `in` was
 on.
@@ -380,6 +392,9 @@ Update.pullAll(tagsField, List("a", "b"))     // $pullAll; Update.addAllToSet is
 Update.currentTimestamp(syncedField) // $currentDate as a BSON timestamp, on a Field[E, BsonTimestamp]
 flagsField.bitOr(4)               // $bit — also bitAnd, bitXor
 ```
+
+`pull(value)` removes the elements equal to the value, the whole document when the element is one: pulling
+`Item("pen", None)` leaves `Item("pen", Some("gift"))` in place. To remove by some of the fields, use `pullWhere`.
 
 `$bit` works on integers only, so it compiles on an `Int` or `Long` field — or either in an `Option` — and takes a
 mask of the field's own width. A missing field counts as zero, the way the server counts it.
@@ -896,7 +911,7 @@ given PrimaryKey[Order, (userId: String, seq: Int)] =
 `PrimaryKey.id(_.id)` is `single("id")` spelled short, for the common case.
 
 `PrimaryKey.of` names the key by the entity's own fields instead of by stored strings. Each selector is checked the
-way `Field.of` checks it, and the field is spelled through the collection's naming when the key renders — so a key on
+way `Field.of` checks it — it has to start from its own parameter, so `_ => other.id` does not compile — and the field is spelled through the collection's naming when the key renders — so a key on
 `userId` matches the `user_id` a `snakeCase` codec writes, with nothing to keep in step. Two or three selectors make
 a compound key whose type is a plain tuple:
 
@@ -909,7 +924,9 @@ given PrimaryKey[Link, (Provider, ProviderId, Kind)] = PrimaryKey.of(_.provider,
 Filters, keyset paging and `ensureKeyIndex` all spell such a key through the naming. Given a key in scope,
 `entity.primaryKeyFilter` and `entities.primaryKeysFilter` (from `PrimaryKey.primaryKeyFilter`/`primaryKeysFilter`)
 are the filters on one entity's key and on several; `PrimaryKey` is a `KeyRef`, the part of a key that knows only
-names and values, which is what `eqFilter`, `inFilter`, `afterFilter` and `keyOrder` are built on.
+names and values, which is what `eqFilter`, `inFilter`, `afterFilter` and `keyOrder` are built on. A `KeyRef` of your
+own has to give one value for each name it declares, in that order; otherwise building the filter fails, since a filter
+with a part missing would match other documents.
 
 A compound key is a **named tuple**, so its labels are the field names — there is no second list of strings to keep
 in step with the extractors, and no arity ceiling. The labels are Scala identifiers; the optional `FieldNaming`
@@ -1779,13 +1796,15 @@ own keys. A map keyed by anything else is the same document with each key writte
 `Int`, `Long` and `UUID` have one, and so does any type whose `ScalarWireCodec` writes a string — an enum stored by
 its value, say — so `Map[Provider, Score]` needs nothing of its own. A stored key that does not read back fails the
 decode under that key's name, and `field.at(key)` reaches one entry of such a map in a query the same way it does
-for a `String` key. Every *other* `Iterable` collection with a `scala.collection.Factory` (`Queue`, `ArraySeq`, `ListSet`,
+for a `String` key. MongoDB reads a dot in a path as a step into a nested document and a leading `$` as an operator,
+so `at` refuses a key with either, and an empty one: the codec stores and reads such a map whole, but no path reaches
+the entry. Every *other* `Iterable` collection with a `scala.collection.Factory` (`Queue`, `ArraySeq`, `ListSet`,
 `LazyList`, `SortedSet`/`TreeSet` given an `Ordering`, …) gets an array-shaped `WireCodec` too, generically — no
 dedicated `given` needed per type.
 
 `getDirectCollection` registers the derived codec with the driver via `CodecRegistries.fromCodecs(...)`, so
-`insert/find/replace/update/delete/bulkWrite` decode straight to `A` — genuinely zero `BsonDocument` construction on the
-hot path, not just a thinner bridge:
+`insert/find/replace/update/delete/bulkWrite` read and write `A` itself, with no `BsonDocument` built for the entity.
+Filters, updates, `selectAs`, `attempting` and change events still are documents:
 
 ```scala
 import mongo4s.bson.direct.WireCodec
@@ -2177,9 +2196,10 @@ users.findOneAndDelete("1")                                    // delete under a
 `upsertKeeping` is for an entity some of whose fields another writer owns. Each entity is upserted with `$set` on
 every field the codec writes except the kept ones, the key and `_id`, so an existing document keeps those fields as
 they were, and a new one is inserted without them. A field the codec leaves out — a `None` — is left as stored too,
-not removed. A `Repository` written by hand rather than through `BaseMongoRepository` inherits `findOneByFilter`
-and `estimatedCount` built from its own methods; the others need a key and a codec the trait does not have, and
-throw until it implements them. `findOneAndReplace` answers the document after the replacement unless its options say
+not removed. A kept field can be nested: keeping `profile.score` sets the other fields of `profile` one by one. It
+cannot lie inside an array or a map with a dot in one of its keys; such a call fails before it writes anything.
+A `Repository` written by hand rather than through `BaseMongoRepository` inherits `findOneByFilter` and
+`estimatedCount`, built from its own methods, and implements the rest. `findOneAndReplace` answers the document after the replacement unless its options say
 `returningPrevious`, and both take the projection and sort options the collection's own do, the repository's
 `defaultProjection` applying when you give none.
 
@@ -2358,12 +2378,12 @@ yield ()
 ```
 
 `acquire` is one atomic upsert. It succeeds when the lease is free, has expired, or is already held by the same
-owner, which extends it. `renew(lease, ttl)` extends it only while it is still held with that token, and answers
-`None` once another owner has taken it, which is the signal to stop working. `release` ends it early, and `current`
-reads who holds it now.
+owner, which extends it. `renew(lease, ttl)` extends it only while it is still held with that token. It answers
+`None` once the lease was released, ran out or was taken, which is the signal to stop working. `release` ends it early
+and answers whether there was still something to end, and `current` reads who holds it now.
 
-`token` is a fencing token. It starts at 1 and goes up by one every time the lease passes to a new owner; an owner
-that re-acquires keeps its token. A replica that stalled past its ttl still believes it holds the lease, so pass the
+`token` is a fencing token. It starts at 1 and goes up by one every time the lease is taken after it was released or
+ran out, by whichever owner; an owner that re-acquires while it still holds the lease keeps its token. A replica that stalled past its ttl still believes it holds the lease, so pass the
 token along with the work and have the receiving side refuse anything older than the newest token it has seen.
 
 Expiry is judged by the server's clock (`$$NOW`), so clock skew between replicas does not matter, and the collection
@@ -2376,7 +2396,7 @@ clock you can move.
 ### Testing without a server
 
 For unit tests, `FakeMongoCollection` (in `mongo4s-testkit`, a published module — add it as
-`"now.sendline" %% "mongo4s-testkit" % "6.4.0" % Test`) implements `MongoCollection` in memory. The exact same
+`"now.sendline" %% "mongo4s-testkit" % "7.0.0" % Test`) implements `MongoCollection` in memory. The exact same
 `Filter`/`Update`/`Field` AST the real driver interprets is interpreted against an in-memory buffer instead, so
 repository logic is testable without a running MongoDB.
 
@@ -2442,8 +2462,8 @@ timestamp), `$push` with its `$each`/`$position`/`$slice`/`$sort` modifiers, `$p
 an element by its position (`items.0.qty`), padding the array with `null`s to a position past its end, and a path
 that runs into a value that is neither a document nor an array is refused with the server's code 28; `$inc` and
 `$mul` of a value that is not a number are refused with its code 14. A negative `$position` counts from the end,
-`$pull` reads a document as a query on each element, extra fields and all, and `$pull`, `$pullAll` and `$addToSet`
-compare numbers across widths. The positional
+and `$pull`, `$pullAll`, `$addToSet` and equality compare documents whole, with their fields in order and their numbers
+across widths. The positional
 operators are not: `each`, `matched` and `where` paths are refused by name, rather than written to a field called
 `$[]`.
 
@@ -2603,7 +2623,7 @@ the other single-result publishers that it guards.
 Published for `Scala 3.9 LTS` under `now.sendline`:
 
 ```scala
-"now.sendline" %% "mongo4s-<module>" % "6.4.0"
+"now.sendline" %% "mongo4s-<module>" % "7.0.0"
 ```
 
 | | Module | Notes |
@@ -2635,8 +2655,9 @@ accumulators need 7.0, and the client-level `bulkWrite` and a `sort` on `updateO
 
 ### Compatibility
 
-Binary compatibility within a major version is checked by [MiMa](https://github.com/lightbend/mima) on every build,
-new `Effect`/`RsBridge` methods carry default implementations, and deprecations get at least one minor release before
+Binary compatibility within a major version is checked by [MiMa](https://github.com/lightbend/mima) on every build.
+Methods added to a trait inside one carry default implementations, which the next major version may make abstract, and
+deprecations get at least one minor release before
 removal. `mongo4s-kyo` sits outside the promise while kyo is on a release candidate.
 
 `6.0.0` moves mongo4s to the `now.sendline` organization and changes nothing else: the code is `5.1.1`'s, the package is
@@ -2646,11 +2667,14 @@ version is moved to `now.sendline` by Maven and by sbt. The repository is
 [sendline-now/mongo4s](https://github.com/sendline-now/mongo4s), and the site is
 [oss.sendline.now/mongo4s](https://oss.sendline.now/mongo4s/).
 
-`6.4.0` moves to MongoDB driver `5.17.0`, which fixes CVE-2026-141347 and makes the server enforce `maxTime` on
-`findOneAndUpdate`, `findOneAndReplace` and `findOneAndDelete`. A stream that is cancelled while it waits now stops at
-once on `cats` and no longer leaves its cursor open on `kyo`. New are `commandOption`, aggregations on a database,
-`createView`, pre-images and bucket spans on `createCollection`, and options for building indexes. It is binary compatible with every `6.x` release before it; see [COMPATIBILITY.md](COMPATIBILITY.md) for what
-the `maxTime` change means for code that already sets one.
+`7.0.0` makes the library say no where it used to guess. Equality never reads a value as an operator, `pull` removes
+equal elements only, `upsertKeeping` keeps nested fields, a lease that ended cannot be renewed or released again, and
+a key, a selector, a timeout or a map key that would have meant something else is refused. Methods that threw
+`UnsupportedOperationException` in an implementation of your own are abstract now. It also moves to MongoDB driver
+`5.17.0`, which fixes CVE-2026-141347, and a stream that is cancelled while it waits stops at once on `cats` and no
+longer leaves its cursor open on `kyo`. New are `commandOption`, aggregations on a database, `createView`, pre-images
+and bucket spans on `createCollection`, and options for building indexes. There was no `6.4.0`. Most calling code
+compiles unchanged; [COMPATIBILITY.md](COMPATIBILITY.md) lists what behaves differently.
 
 `6.3.0` adds [leases](#leases), `insertAll` for writing a stream in chunks, and mutual TLS from mounted files
 (`fromConnectionStringWithMutualTls`, with `MongoTls.mutual`). It is binary compatible with `6.0.0`, `6.1.0` and

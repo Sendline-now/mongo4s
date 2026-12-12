@@ -20,9 +20,8 @@ full API applies.
 ## How these land
 
 Most of the list is **additive** — new methods, new options on the existing options values, new `Stage` cases, a new
-codec-bridge module. `5.0.0` moved what it needed to move (see [COMPATIBILITY.md](COMPATIBILITY.md)); from here the
-shape of every operation signature is frozen again, so those additions can ship in a `5.x` minor release without
-breaking anybody, and will as demand appears.
+codec-bridge module. Those ship in a minor release, as demand appears, without breaking anybody. What has to break
+waits for a major one, and [COMPATIBILITY.md](COMPATIBILITY.md) says what each major release broke.
 
 Several of them are less additive than they look, though — a new `Stage` or `Filter` case breaks an exhaustive
 match, a new abstract method breaks anything implementing the trait, and a new parameter on an existing method is

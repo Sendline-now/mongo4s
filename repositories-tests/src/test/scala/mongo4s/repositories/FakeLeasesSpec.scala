@@ -78,6 +78,27 @@ final class FakeLeasesSpec extends AnyWordSpec, Matchers:
       fake.acquire("digest", "pod-b", 30.seconds).unsafeRunSync().map(_.token) shouldBe Some(2L)
     }
 
+    "not be renewed or released again once released" in {
+      val (_, fake) = leases
+      val held      = fake.acquire("digest", "pod-a", 30.seconds).unsafeRunSync().get
+      fake.release(held).unsafeRunSync()
+
+      fake.renew(held, 30.seconds).unsafeRunSync() shouldBe None
+      fake.release(held).unsafeRunSync() shouldBe false
+      fake.acquire("digest", "pod-b", 30.seconds).unsafeRunSync().map(_.owner) shouldBe Some("pod-b")
+    }
+
+    "get a new token when the same owner takes it again after it expired, out of reach of the old one" in {
+      val (clock, fake) = leases
+      val old           = fake.acquire("digest", "pod-a", 30.seconds).unsafeRunSync().get
+      clock.advance(30.seconds)
+
+      fake.renew(old, 30.seconds).unsafeRunSync() shouldBe None
+      fake.acquire("digest", "pod-a", 30.seconds).unsafeRunSync().map(_.token) shouldBe Some(2L)
+      fake.release(old).unsafeRunSync() shouldBe false
+      fake.acquire("digest", "pod-b", 30.seconds).unsafeRunSync() shouldBe None
+    }
+
     "hand one lease to exactly one of many owners racing for it" in {
       val (_, fake) = leases
 

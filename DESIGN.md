@@ -1064,10 +1064,24 @@ the caller whether it won. Two first-time callers racing to insert the same `_id
 as "someone else has it".
 
 The token is what makes a lease safe to act on. An expired owner that is merely slow cannot tell it lost the lease,
-so the token, raised by one on every change of hands and kept on re-acquire, lets the receiving side refuse its
-writes. That is also why `release` expires the document instead of deleting it, and why there is no TTL index: a
+so the token, raised by one every time the lease is taken after it ended, lets the receiving side refuse its
+writes. The owner's name does not count: a pod that lost its lease and took it again is a new holder, and the old
+`Lease` value it may still carry in a delayed `renew` or `release` must not touch the new one. Until `7.0.0` the same
+owner kept its token, and such a late `release` freed the lease under the new job. That is also why `release` expires the document instead of deleting it, and why there is no TTL index: a
 deleted lease would restart at token 1. Leases take no session, because the lost-race duplicate key would abort the
 caller's transaction, and a lease is meant to outlive one anyway.
+
+## Equality is spelled with `$eq` when the value could be a condition
+
+`{field: value}` and `{field: {$eq: value}}` mean the same until the value is a document whose first key starts with
+`$`, or a regular expression. Then the short form runs the value. The type does not protect from it: a
+`Map[String, String]` filled from a request body is enough for `{"$ne": "x"}` to match the whole collection. So
+equality with a document or a regular expression renders as `$eq`, and everything else keeps the short form. `$pull`
+has the same trap with every document, since it reads one as a query on the element, so `pull` goes through `$eq` too.
+`$push` and `$addToSet` look for `$each`, and a document with a `$` key goes inside an `$each` of one.
+
+`$in` has no such form: a regular expression in its list is a pattern. Splitting the list into an `$or` would cost the
+index for the sake of a value few fields can hold, so that one is documented instead.
 
 ## A stream is written in chunks through one bridge method
 
@@ -1156,7 +1170,9 @@ it, which is what the migration guide covers.
 Three commitments, and the mechanics that make each one keepable:
 
 **New `Effect`/`RsBridge` members carry default implementations.** Implementing either typeclass yourself keeps
-compiling across minor releases. `liveStream` and `Effect.monotonic` were both added this way.
+compiling across minor releases. `liveStream` and `Effect.monotonic` were both added this way. A default that can only
+throw is a loan: the next major release makes the method abstract, as `7.0.0` did, so that the compiler finds a missing
+one and not a user.
 
 **Binary compatibility is checked, not asserted.** MiMa runs in CI against the previous release. Every deliberate
 break is a MiMa exclusion in `build.sbt` and an entry in [COMPATIBILITY.md](COMPATIBILITY.md) — waivers are visible, not

@@ -121,6 +121,35 @@ final class LeasesItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAnd
       }
     }
 
+    "not be renewed or released again once released" in {
+      withLeases("leases_released") { (leases, _) =>
+        for
+          held    <- leases.acquire("digest", "pod-a", 30.seconds).map(_.get)
+          _       <- leases.release(held)
+          renewed <- leases.renew(held, 30.seconds)
+          again   <- leases.release(held)
+          taken   <- leases.acquire("digest", "pod-b", 30.seconds)
+        yield
+          (renewed, again) shouldBe (None, false)
+          taken.map(_.owner) shouldBe Some("pod-b")
+      }
+    }
+
+    "get a new token when the same owner takes it again after it expired, out of reach of the old one" in {
+      withLeases("leases_same_owner") { (leases, _) =>
+        for
+          old      <- leases.acquire("digest", "pod-a", 300.millis).map(_.get)
+          _        <- IO.sleep(600.millis)
+          renewed  <- leases.renew(old, 30.seconds)
+          again    <- leases.acquire("digest", "pod-a", 30.seconds)
+          released <- leases.release(old)
+          other    <- leases.acquire("digest", "pod-b", 30.seconds)
+        yield
+          again.map(_.token) shouldBe Some(2L)
+          (renewed, released, other) shouldBe (None, false, None)
+      }
+    }
+
     "hand a new lease to exactly one of many owners racing for it, without raising" in {
       withLeases("leases_race") { (leases, _) =>
         (1 to 30).toList.parTraverse(i => leases.acquire("digest", s"pod-$i", 30.seconds)).map { granted =>
