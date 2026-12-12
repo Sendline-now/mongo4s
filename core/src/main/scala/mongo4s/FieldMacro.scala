@@ -41,17 +41,18 @@ import mongo4s.bson.direct.WireFields
     end verifyField
 
     def segmentsOf(term: Term): List[String] =
-      def loop(current: Term, acc: List[String]): List[String] = current match
-        case Inlined(_, _, inner)               => loop(inner, acc)
-        case Typed(inner, _)                    => loop(inner, acc)
-        case Block(Nil, inner)                  => loop(inner, acc)
-        case Block(List(definition: DefDef), _) => definition.rhs.fold(fail(s"Expected a field selector, got: ${term.show}"))(loop(_, acc))
-        case Lambda(_, body)                    => loop(body, acc)
-        case Select(qualifier, name)            => loop(qualifier, name :: acc)
-        case Ident(_)                           => acc
-        case other                              => fail(s"Expected a field selector such as _.field or _.nested.field, got: ${other.show}")
+      def loop(current: Term, acc: List[String], entity: Option[Symbol]): List[String] = current match
+        case Inlined(_, _, inner)                        => loop(inner, acc, entity)
+        case Typed(inner, _)                             => loop(inner, acc, entity)
+        case Block(Nil, inner)                           => loop(inner, acc, entity)
+        case Lambda(List(parameter), body)               => loop(body, acc, Some(parameter.symbol))
+        case Select(qualifier, name)                     => loop(qualifier, name :: acc, entity)
+        case root: Ident if entity.contains(root.symbol) => acc
+        case root: Ident                                 =>
+          fail(s"A field selector starts from its own parameter, such as _.field, but this one reads '${root.name}': ${term.show}")
+        case other                                       => fail(s"Expected a field selector such as _.field or _.nested.field, got: ${other.show}")
 
-      loop(term, Nil)
+      loop(term, Nil, None)
     end segmentsOf
 
     val root     = TypeRepr.of[E]

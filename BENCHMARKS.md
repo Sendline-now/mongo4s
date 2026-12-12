@@ -418,7 +418,7 @@ so its number covers two round trips rather than one.
 The previous revision of this page had `mongo4cats-cats`'s `find(filter).stream` at **10** *ops/s* against its own
 `.all`'s 229 — a 22× gap that no round trip explains — and attributed it to the hand-rolled
 `cats.effect.std.Queue`-backed `Subscriber` it uses in place of `fs2.interop.reactivestreams`, which `mongo4s-cats`
-used until `6.4.0`, and so in every number on this page (the other `mongo4s` runtimes each use their own: `zio-interop-reactivestreams`, `kyo-reactive-streams`, and a
+used until `7.0.0`, and so in every number on this page (the other `mongo4s` runtimes each use their own: `zio-interop-reactivestreams`, `kyo-reactive-streams`, and a
 `PublisherIterator` of `mongo4s`'s own for `rapid`). `mongo4cats` `0.8.0` changed that number a great deal. Why is not
 something this page can say — the `0.8.0` release notes do not mention `find().stream` — so the claim here is only what
 was measured: the **same benchmark, the same environment, the same container**, run once with `mongo4cats` `0.7.18`

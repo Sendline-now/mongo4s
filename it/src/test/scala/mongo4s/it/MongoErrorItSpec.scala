@@ -8,7 +8,10 @@ import org.testcontainers.mongodb.MongoDBContainer
 
 import java.util.concurrent.TimeUnit
 
+import scala.concurrent.duration.Duration
+
 import cats.effect.IO
+import cats.syntax.all.*
 import com.mongodb.{ConnectionString, MongoClientSettings, WriteConcern}
 import org.bson.{BsonDocument, BsonInt32, BsonString}
 
@@ -146,6 +149,32 @@ final class MongoErrorItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, Befor
       program.timeout(30.seconds).asserting {
         case (Left(_: MongoError.ExecutionTimeout), Left(_: MongoError.ExecutionTimeout), 1) => succeed
         case other                                                                           => fail(s"expected two ExecutionTimeouts, got $other")
+      }
+    }
+  }
+
+  "a timeout that rounds to the driver's word for none" should {
+
+    "be refused instead of lifting the limit, while zero still asks for none" in {
+      val program =
+        for
+          client     <- MongoClient.fromConnectionString[IO, S](container.getConnectionString)
+          database   <- client.getDatabase("mongo_error_it")
+          collection <- database.getCollection[BsonDocument]("csot_rounding")
+          refused    <- List(
+                          IO(database.withTimeout(1.microsecond)).void,
+                          IO(collection.withTimeout(1.microsecond)).void,
+                          IO(collection.withTimeout(0.millis - 5.millis)).void,
+                          client.ping(1.microsecond).void,
+                          client.pingOrRaise(1.microsecond),
+                        ).traverse(_.attempt)
+          unlimited  <- collection.withTimeout(Duration.Zero).find().all
+          _          <- client.close
+        yield (refused, unlimited)
+
+      program.timeout(30.seconds).asserting { (refused, unlimited) =>
+        all(refused.map(_.left.toOption.get)) shouldBe an[IllegalArgumentException]
+        unlimited shouldBe Nil
       }
     }
   }

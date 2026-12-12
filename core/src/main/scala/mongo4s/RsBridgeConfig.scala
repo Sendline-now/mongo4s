@@ -1,6 +1,6 @@
 package mongo4s
 
-import scala.concurrent.duration.FiniteDuration
+import scala.concurrent.duration.{Duration, FiniteDuration}
 
 final class RsBridgeConfig private (
     val bufferSize: Int,
@@ -8,6 +8,7 @@ final class RsBridgeConfig private (
     val strictSingleResult: Boolean,
 ):
   require(bufferSize > 0, s"RsBridgeConfig.bufferSize must be positive, got $bufferSize")
+  require(timeout.forall(_ > Duration.Zero), s"RsBridgeConfig.timeout must be positive, got ${timeout.mkString}")
 
   def withBufferSize(value: Int): RsBridgeConfig = copy(bufferSize = value)
 

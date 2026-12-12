@@ -27,6 +27,11 @@ final class RsBridgeConfigSpec extends AnyWordSpec, Matchers:
       RsBridgeConfig.default.withTimeout(5.seconds).withoutTimeout.timeout shouldBe None
     }
 
+    "refuse a timeout that would fail every operation before it starts" in {
+      an[IllegalArgumentException] should be thrownBy RsBridgeConfig.default.withTimeout(0.seconds)
+      an[IllegalArgumentException] should be thrownBy RsBridgeConfig.default.withTimeout(0.millis - 5.millis)
+    }
+
     "refuse a buffer size that would stall the first stream using it" in {
       intercept[IllegalArgumentException](RsBridgeConfig.default.withBufferSize(0))
       intercept[IllegalArgumentException](RsBridgeConfig.default.withBufferSize(-1))

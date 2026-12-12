@@ -11,7 +11,7 @@ import org.bson.*
 
 import scala.jdk.CollectionConverters.given
 
-import mongo4s.bson.BsonDocumentCodec
+import mongo4s.bson.{BsonDocumentCodec, BsonEncoder}
 import mongo4s.cats.CatsStream
 import mongo4s.operations.*
 import mongo4s.testkit.FakeMongoCollection
@@ -157,10 +157,39 @@ final class FakeUpdatePathParityItSpec extends AsyncWordSpec, AsyncIOSpec, Match
 
   "$pull by a document" should {
 
-    "remove each element the document matches as a query, extra fields and all" in {
-      agree("pull_document", basket, Update.Pull(Field.stored[BsonDocument, Any]("items").path, BsonDocument("name", BsonString("pen"))))(
+    given BsonEncoder[BsonDocument] = document => document
+
+    val items = Field.stored[BsonDocument, List[BsonDocument]]("items")
+    val odd   = BsonDocument("$each", array(BsonInt32(1)))
+
+    "remove only the elements equal to the document, not those with more fields" in {
+      val named = BsonDocument("name", BsonString("pen"))
+      val seed  = BsonDocument("items", array(named, item("pen", 1), item("cup", 2)))
+
+      agree("pull_document", seed, Update.pull(items, named))(Right(BsonDocument("items", array(item("pen", 1), item("cup", 2)))))
+    }
+
+    "compare the numbers inside the document across widths, and its fields in order" in {
+      val wide = BsonDocument("name", BsonString("pen")).append("qty", BsonInt64(1L))
+      val seed = BsonDocument("items", array(item("pen", 1), BsonDocument("qty", BsonInt32(1)).append("name", BsonString("pen"))))
+
+      agree("pull_document_widths", seed, Update.pull(items, wide))(
+        Right(BsonDocument("items", array(BsonDocument("qty", BsonInt32(1)).append("name", BsonString("pen")))))
+      )
+    }
+
+    "remove every element a condition matches through pullWhere" in {
+      agree("pull_where", basket, Update.pullWhere(items, Field.stored[BsonDocument, String]("name").equalTo("pen")))(
         Right(BsonDocument("name", BsonString("basket")).append("items", array(item("cup", 2))))
       )
+    }
+
+    "push a document whose key looks like a modifier as one element" in {
+      agree("push_each", BsonDocument("items", array()), Update.push(items, odd))(Right(BsonDocument("items", array(odd))))
+    }
+
+    "add a document whose key looks like a modifier to a set as one element" in {
+      agree("add_each", BsonDocument("items", array()), Update.addToSet(items, odd))(Right(BsonDocument("items", array(odd))))
     }
   }
 

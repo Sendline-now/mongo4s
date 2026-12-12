@@ -13,7 +13,18 @@ trait KeyRef[E, K]:
 
   def keyPaths: List[FieldPath] = fieldNames.map(FieldPath.literal)
 
-  private def located(key: K): List[(FieldPath, BsonValue)] = keyPaths.zip(fields(key).toList.map(_._2))
+  private def located(key: K): List[(FieldPath, BsonValue)] =
+    val parts = fields(key).toList
+
+    if fieldNames.isEmpty || parts.map(_._1) != fieldNames || keyPaths.sizeIs != parts.size
+    then
+      throw IllegalArgumentException(
+        s"a key has to give one value for each of its fields, in their order, or its filter would match other documents: " +
+          s"the fields are ${fieldNames.mkString("[", ", ", "]")}, the values are for ${parts.map(_._1).mkString("[", ", ", "]")}"
+      )
+
+    keyPaths.zip(parts.map(_._2))
+  end located
 
   def eqFilter(key: K): Filter[E] =
     Filter.and(
