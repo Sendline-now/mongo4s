@@ -85,11 +85,20 @@ trait RuntimeWatchItSpec[F[*], S[*]] extends AnyWordSpec, Matchers:
 
         def eventually(condition: => Boolean): Boolean =
           val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
-          while !condition && System.nanoTime() < deadline do Thread.sleep(100)
-          condition
+          var met      = condition
+
+          while !met && System.nanoTime() < deadline do
+            Thread.sleep(100)
+            met = condition
+
+          met
+        end eventually
+
+        // the server leaves an open cursor out of $currentOp for a moment whenever a getMore picks it up
+        def gone: Boolean = !Iterator.fill(10)(open).contains(true)
 
         val stopped = stopsWhenCancelled(collection.watch(WatchOptions.default[Person].withComment(mark)), (eventually(open) shouldBe true): Unit)
-        val closed  = eventually(!open)
+        val closed  = eventually(gone)
 
         (stopped, closed) shouldBe (true, true)
       }
