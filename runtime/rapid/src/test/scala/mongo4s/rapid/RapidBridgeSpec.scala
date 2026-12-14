@@ -95,10 +95,10 @@ final class RapidBridgeSpec extends AnyWordSpec, Matchers:
       val fiber     = bridge.liveStream(publisher).drain.start.sync()
 
       fiber.onComplete(_ => ended.countDown())
-      Thread.sleep(100)
+      publisher.waiting.await(5, TimeUnit.SECONDS) shouldBe true
       fiber.cancel.sync()
 
-      (ended.await(5, TimeUnit.SECONDS), publisher.cancelled.await(1, TimeUnit.SECONDS)) shouldBe (true, true)
+      (ended.await(5, TimeUnit.SECONDS), publisher.cancelled.await(5, TimeUnit.SECONDS)) shouldBe (true, true)
     }
   }
 
