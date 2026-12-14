@@ -64,11 +64,13 @@ cancelled there.
 
 `consumer` is a separate build, outside this one: a small application that depends on the published artifacts the way
 a user does. It catches what the modules cannot see about themselves, such as a dependency missing from a POM or a
-warning that a macro leaves in the caller's code. CI publishes to a folder and runs it on JDK 17 with Scala 3.9 and 3.10:
+warning that a macro leaves in the caller's code. CI publishes to a folder and runs it on JDK 17 with Scala 3.9 and 3.10,
+together with the Quick start taken from the README. The version there is one that exists nowhere else: sbt asks Maven
+Central first, so under the number of a release it would test that release instead of your change.
 
 ```bash
-sbt 'set every publishTo := Some(MavenCache("consumer", file("target/consumer-repository"))); publish'
-cd consumer && MONGO4S_REPOSITORY=../target/consumer-repository sbt run
+sbt 'set every version := "0.0.0-consumer"; set every publishTo := Some(MavenCache("consumer", file("target/consumer-repository"))); publish'
+cd consumer && MONGO4S_VERSION=0.0.0-consumer MONGO4S_REPOSITORY=../target/consumer-repository sbt run
 ```
 
 `sbt checkVulnerabilities` asks [osv.dev](https://osv.dev) about every dependency the published modules bring in, and
