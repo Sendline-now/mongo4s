@@ -1,8 +1,6 @@
 package mongo4s.repositories
 
-import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
-
-import scala.concurrent.duration.FiniteDuration
+import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
 
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.matchers.should.Matchers
@@ -74,8 +72,18 @@ trait EffectBackendSpec[F[*]] extends AnyWordSpec, Matchers:
   }
 
   "race" should {
-    def settingAfter(delay: FiniteDuration, flag: AtomicBoolean): F[Unit] =
-      F.flatMap(F.sleep(delay))(_ => F.delay(flag.set(true)))
+    def ticking(ticks: AtomicInteger): F[Unit] =
+      F.flatMap(F.sleep(20.millis))(_ => F.flatMap(F.delay(ticks.incrementAndGet()))(_ => ticking(ticks)))
+
+    def stopped(ticks: AtomicInteger): Boolean =
+      Iterator
+        .continually(ticks.get)
+        .map { before =>
+          Thread.sleep(400)
+          ticks.get == before
+        }
+        .take(20)
+        .contains(true)
 
     "answer with whichever side finishes first" in {
       run(F.race(F.pure(1), F.sleep(10.seconds))) shouldBe Left(1)
@@ -89,20 +97,17 @@ trait EffectBackendSpec[F[*]] extends AnyWordSpec, Matchers:
     }
 
     "stop the side that loses" in {
-      val finished = AtomicBoolean(false)
+      val ticks = AtomicInteger(0)
 
-      run(F.race(settingAfter(400.millis, finished), F.sleep(50.millis))) shouldBe Right(())
-      Thread.sleep(700)
-      finished.get shouldBe false
+      run(F.race(ticking(ticks), F.sleep(50.millis))) shouldBe Right(())
+      stopped(ticks) shouldBe true
     }
 
     "stop both sides when the race itself is stopped" in {
-      val (one, other) = (AtomicBoolean(false), AtomicBoolean(false))
-      val inner        = F.race(settingAfter(400.millis, one), settingAfter(400.millis, other))
+      val (one, other) = (AtomicInteger(0), AtomicInteger(0))
 
-      run(F.race(inner, F.sleep(50.millis))) shouldBe Right(())
-      Thread.sleep(700)
-      (one.get, other.get) shouldBe (false, false)
+      run(F.race(F.race(ticking(one), ticking(other)), F.sleep(50.millis))) shouldBe Right(())
+      (stopped(one), stopped(other)) shouldBe (true, true)
     }
   }
 
