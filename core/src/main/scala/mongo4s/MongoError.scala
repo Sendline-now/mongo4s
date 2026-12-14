@@ -58,16 +58,35 @@ object MongoError:
   final case class BulkWriteFailed(failures: List[BulkFailure], override val cause: MongoBulkWriteException) extends MongoError(cause):
     def duplicateKeys: List[BulkFailure] = failures.filter(_.isDuplicateKey)
 
-    def result: BulkWriteResult = BulkWriteResult.fromDriver(cause.getWriteResult)
+    def result: BulkWriteResult = cause match
+      case batched: BatchedWriteException => batched.result
+      case _                              => BulkWriteResult.fromDriver(cause.getWriteResult)
+
+    def failureIndexes: List[Long] = cause match
+      case batched: BatchedWriteException => batched.indexes
+      case _                              => failures.map(_.index.toLong)
 
     private[mongo4s] def after(offset: Long, before: BulkWriteResult): BulkWriteFailed =
       val written = BulkWriteResult.combine(List(before, result.shiftUpsertedIds(position(offset))))
-      val errors  = cause.getWriteErrors.asScala.toList.map(e => BulkWriteError(e.getCode, e.getMessage, e.getDetails, position(e.getIndex + offset)))
+      val indexes = failureIndexes.map(_ + offset)
+      val errors  = cause.getWriteErrors.asScala.iterator
+        .zip(indexes.iterator)
+        .map { (error, index) =>
+          BulkWriteError(error.getCode, error.getMessage, error.getDetails, position(index))
+        }
+        .toList
 
-      bulkWriteFailed(MongoBulkWriteException(written.toDriver, errors.asJava, cause.getWriteConcernError, cause.getServerAddress, cause.getErrorLabels))
+      bulkWriteFailed(BatchedWriteException(written, indexes, errors, cause))
     end after
 
     private def position(index: Long): Int = index.min(Int.MaxValue).toInt
+
+  private final class BatchedWriteException(
+      val result: BulkWriteResult,
+      val indexes: List[Long],
+      errors: List[BulkWriteError],
+      original: MongoBulkWriteException,
+  ) extends MongoBulkWriteException(result.toDriver, errors.asJava, original.getWriteConcernError, original.getServerAddress, original.getErrorLabels)
 
   final case class ClientBulkWriteFailed(failures: List[BulkFailure], override val cause: ClientBulkWriteException) extends MongoError(cause):
     def duplicateKeys: List[BulkFailure] = failures.filter(_.isDuplicateKey)
