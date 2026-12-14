@@ -15,7 +15,7 @@ need another run. Server memory, network traffic and disk writes are outside the
 ## Talking to a server
 
 [PingBenchmark](benchmarks/src/main/scala/mongo4s/benchmarks/PingBenchmark.scala) reuses a connected cats-effect
-client and samples the elapsed time of `pingOrRaise`. **p50 120 µs, p95 155 µs, p99 188 µs**.
+client and samples the elapsed time of `pingOrRaise`. **p50 131 µs, p95 169 µs, p99 226 µs**.
 This includes the client runtime, driver, TCP, scheduling and the server command. Connection establishment is outside
 the measurement.
 
@@ -165,14 +165,14 @@ Each read collection has 200 people. `FindOneById` rotates through an ordinary u
 
 | Stack | FindOneById | FindOneByFilter | Count |
 | --- | ---: | ---: | ---: |
-| mongo4s · cats | 4,567 ± 276 / 37,763 | 5,005 ± 253 / 37,629 | 2,664 ± 132 / 33,831 |
-| mongo4s · cats direct | 4,503 ± 340 / 34,985 | 4,909 ± 367 / 35,526 | 2,557 ± 170 / 33,289 |
-| mongo4s · zio | 4,950 ± 268 / 37,108 | 5,350 ± 285 / 37,355 | 2,863 ± 128 / 33,547 |
-| mongo4s · rapid | 5,403 ± 295 / 37,370 | 5,902 ± 360 / 37,079 | 2,855 ± 101 / 33,453 |
-| mongo4s · kyo | 4,532 ± 277 / 38,829 | 4,812 ± 375 / 38,630 | 2,548 ± 107 / 34,985 |
-| mongo4cats · cats | 4,159 ± 310 / 41,670 | 4,927 ± 239 / 41,710 | 2,680 ± 124 / 33,946 |
-| mongo4cats · cats zio-json | 4,487 ± 232 / 39,043 | 4,995 ± 337 / 38,969 | 2,597 ± 142 / 33,911 |
-| mongo4cats · zio | 4,853 ± 254 / 41,248 | 5,347 ± 233 / 41,248 | 2,773 ± 83.11 / 33,582 |
+| mongo4s · cats | 4,328 ± 438 / 37,773 | 4,745 ± 361 / 37,554 | 2,528 ± 176 / 33,886 |
+| mongo4s · cats direct | 4,492 ± 259 / 35,665 | 4,856 ± 332 / 35,485 | 2,548 ± 178 / 33,826 |
+| mongo4s · zio | 5,165 ± 347 / 38,056 | 5,632 ± 218 / 37,764 | 2,779 ± 126 / 34,156 |
+| mongo4s · rapid | 5,308 ± 394 / 37,395 | 6,029 ± 238 / 37,088 | 2,945 ± 72.08 / 33,430 |
+| mongo4s · kyo | 4,467 ± 303 / 39,584 | 4,199 ± 405 / 39,435 | 2,588 ± 188 / 35,866 |
+| mongo4cats · cats | 4,501 ± 274 / 41,696 | 4,946 ± 327 / 41,669 | 2,547 ± 124 / 33,925 |
+| mongo4cats · cats zio-json | 4,402 ± 310 / 38,996 | 4,885 ± 233 / 38,981 | 2,425 ± 165 / 33,992 |
+| mongo4cats · zio | 4,615 ± 373 / 41,357 | 5,147 ± 414 / 41,182 | 2,687 ± 197 / 33,598 |
 
 ### Reading 100 people
 
@@ -180,14 +180,14 @@ Both methods materialize all 100 active people, including the stream consumer. T
 
 | Stack | FindAll | FindStream |
 | --- | ---: | ---: |
-| mongo4s · cats | 3,133 ± 141 / 355,688 | 2,688 ± 248 / 375,230 |
-| mongo4s · cats direct | 3,379 ± 126 / 157,853 | 2,971 ± 240 / 178,636 |
-| mongo4s · zio | 3,319 ± 86.31 / 356,049 | 2,309 ± 229 / 417,620 |
-| mongo4s · rapid | 3,389 ± 86.40 / 376,618 | 3,287 ± 91.38 / 375,825 |
-| mongo4s · kyo | 3,048 ± 183 / 356,264 | 2,830 ± 241 / 390,954 |
-| mongo4cats · cats | 2,292 ± 124 / 948,644 | 1,676 ± 148 / 1,263,959 |
-| mongo4cats · cats zio-json | 2,525 ± 122 / 688,067 | 1,815 ± 124 / 1,001,091 |
-| mongo4cats · zio | 2,462 ± 125 / 943,323 | 1,785 ± 108 / 996,774 |
+| mongo4s · cats | 2,958 ± 157 / 356,540 | 2,683 ± 229 / 371,801 |
+| mongo4s · cats direct | 3,254 ± 127 / 157,890 | 2,853 ± 261 / 175,667 |
+| mongo4s · zio | 3,287 ± 159 / 356,460 | 2,355 ± 232 / 416,737 |
+| mongo4s · rapid | 3,402 ± 81.48 / 377,566 | 3,356 ± 83.60 / 374,967 |
+| mongo4s · kyo | 3,031 ± 167 / 358,297 | 2,710 ± 334 / 392,026 |
+| mongo4cats · cats | 2,318 ± 133 / 946,346 | 1,681 ± 163 / 1,259,678 |
+| mongo4cats · cats zio-json | 2,361 ± 179 / 685,463 | 1,831 ± 134 / 1,000,977 |
+| mongo4cats · zio | 2,443 ± 108 / 950,534 | 1,761 ± 153 / 1,001,665 |
 
 ### Writes
 
@@ -196,25 +196,25 @@ on each visit, so most updates match an unchanged document. `DeleteOne` includes
 
 | Stack | InsertOne | InsertMany |
 | --- | ---: | ---: |
-| mongo4s · cats | 5,555 ± 239 / 28,266 | 4,245 ± 148 / 72,650 |
-| mongo4s · cats direct | 5,781 ± 363 / 24,770 | 4,157 ± 355 / 42,426 |
-| mongo4s · zio | 5,984 ± 367 / 27,951 | 4,452 ± 209 / 71,575 |
-| mongo4s · rapid | 7,188 ± 484 / 27,878 | 4,896 ± 69.74 / 71,981 |
-| mongo4s · kyo | 5,688 ± 323 / 29,315 | 3,959 ± 261 / 73,075 |
-| mongo4cats · cats | 5,502 ± 319 / 29,207 | 4,050 ± 149 / 85,510 |
-| mongo4cats · cats zio-json | 5,556 ± 298 / 28,566 | 3,853 ± 204 / 79,241 |
-| mongo4cats · zio | 5,981 ± 252 / 28,835 | 4,375 ± 122 / 86,018 |
+| mongo4s · cats | 5,602 ± 339 / 28,104 | 4,159 ± 114 / 72,060 |
+| mongo4s · cats direct | 5,297 ± 309 / 25,460 | 3,801 ± 295 / 42,815 |
+| mongo4s · zio | 6,008 ± 440 / 28,442 | 4,494 ± 110 / 72,075 |
+| mongo4s · rapid | 6,826 ± 483 / 27,867 | 4,436 ± 289 / 71,644 |
+| mongo4s · kyo | 5,286 ± 353 / 30,175 | 3,837 ± 241 / 73,984 |
+| mongo4cats · cats | 5,544 ± 301 / 29,155 | 4,005 ± 145 / 86,048 |
+| mongo4cats · cats zio-json | 5,497 ± 407 / 28,569 | 3,983 ± 254 / 78,934 |
+| mongo4cats · zio | 5,973 ± 387 / 28,805 | 4,329 ± 104 / 86,450 |
 
 | Stack | UpdateOne | DeleteOne |
 | --- | ---: | ---: |
-| mongo4s · cats | 3,778 ± 220 / 26,159 | 2,340 ± 171 / 52,800 |
-| mongo4s · cats direct | 3,929 ± 230 / 26,105 | 2,331 ± 197 / 49,840 |
-| mongo4s · zio | 4,270 ± 234 / 25,735 | 2,500 ± 178 / 52,078 |
-| mongo4s · rapid | 4,688 ± 184 / 25,607 | 2,843 ± 139 / 51,662 |
-| mongo4s · kyo | 3,818 ± 283 / 27,348 | 2,264 ± 169 / 55,122 |
-| mongo4cats · cats | 3,992 ± 186 / 26,410 | 2,299 ± 161 / 53,573 |
-| mongo4cats · cats zio-json | 3,976 ± 206 / 26,371 | 2,349 ± 135 / 52,587 |
-| mongo4cats · zio | 4,108 ± 256 / 26,052 | 2,542 ± 148 / 52,555 |
+| mongo4s · cats | 3,922 ± 204 / 26,093 | 2,086 ± 183 / 52,833 |
+| mongo4s · cats direct | 3,899 ± 210 / 26,034 | 2,323 ± 145 / 49,677 |
+| mongo4s · zio | 4,130 ± 274 / 26,213 | 2,635 ± 141 / 53,335 |
+| mongo4s · rapid | 4,536 ± 284 / 25,625 | 2,860 ± 161 / 51,813 |
+| mongo4s · kyo | 3,583 ± 308 / 28,227 | 2,237 ± 178 / 56,387 |
+| mongo4cats · cats | 3,820 ± 254 / 26,434 | 2,310 ± 196 / 53,444 |
+| mongo4cats · cats zio-json | 3,977 ± 192 / 26,338 | 2,240 ± 133 / 52,860 |
+| mongo4cats · zio | 3,937 ± 272 / 26,033 | 2,477 ± 192 / 52,560 |
 
 ## Reproducing the run
 
