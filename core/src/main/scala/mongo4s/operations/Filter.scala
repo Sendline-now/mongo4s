@@ -154,7 +154,9 @@ object Filter:
   def jsonSchema[E](schema: BsonDocument): Filter[E]                      = JsonSchema(schema)
 
   def and[E](filters: Filter[E]*): Filter[E] =
-    val relevant = filters.toList.flatMap(conjuncts).filterNot(isAll)
+    val terms    = filters.toList
+    val flat     = if terms.exists(_.isInstanceOf[And[?]]) then terms.flatMap(conjuncts) else terms
+    val relevant = flat.filterNot(isAll)
 
     if relevant.exists(isNone)
     then MatchNone()
@@ -166,7 +168,9 @@ object Filter:
   end and
 
   def or[E](filters: Filter[E]*): Filter[E] =
-    val relevant = filters.toList.flatMap(disjuncts).filterNot(isNone)
+    val terms    = filters.toList
+    val flat     = if terms.exists(_.isInstanceOf[Or[?]]) then terms.flatMap(disjuncts) else terms
+    val relevant = flat.filterNot(isNone)
 
     if relevant.exists(isAll)
     then MatchAll()

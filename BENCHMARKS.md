@@ -2,11 +2,12 @@
 
 [← back to the README](README.md)
 
-Nine JMH harnesses in [`benchmarks/`](benchmarks). Every number below was measured on one machine, in one sitting
+Nine JMH harnesses in [`benchmarks/`](benchmarks). The main set of measurements comes from one machine, in one sitting
 (2026-11-02), on the `mongo4s` `5.1.0` build, every harness in turn. Some numbers come from other runs, and each
 says so where it appears: the before-and-after comparisons, measured A and B interleaved on 2026-11-01 and
 2026-11-02; and two comparisons kept from 2026-10-12 on `4.1.0`, `mongo:7` against `mongo:8.2` and `mongo4cats`
-`0.7.18` against `0.8.0`, which compare things this release did not touch. The same machine throughout:
+`0.7.18` against `0.8.0`, which compare things this release did not touch. The [query construction](#building-a-query)
+measurements use a separate Windows host. The other measurements use the following machine.
 
 | | |
 | --- | --- |
@@ -209,6 +210,30 @@ a few percent between runs minutes apart:
 About **1.09×**, and 592 bytes less per document — one tuple for each of the seven products in it, the
 twenty-six-field scores' the largest. `wireEncode` ran alongside as
 the control, its code untouched, and moved by less than 1%.
+
+## Building a query
+
+Given 250 conditions or updates already in a `List`, how much memory does it take to build a single tree?
+[`RenderBenchmark`](benchmarks/src/main/scala/mongo4s/benchmarks/RenderBenchmark.scala) measures construction alone.
+The figures exclude creating the individual terms, rendering BSON and running a query.
+
+| Allocated bytes per operation | `7.0.0` | With flat list reuse |
+| --- | ---: | ---: |
+| `Filter.and(conditions*)` | 12,024 | 24 |
+| `conditions.reduce(_ && _)` | 786,865 | 786,769 |
+| `Update.combine(changes*)` | 24 | 24 |
+| `changes.reduce(_.and(_))` | 758,953 | 758,953 |
+
+`Filter.and` now keeps the original list when no nested conjunction or identity needs simplifying. The 24 bytes
+pay for the outer node. Chaining still copies the growing list at each step, so pass all terms at once for
+generated queries. Small differences between the chain measurements have little practical significance.
+
+Measured on 2026-12-14 with Windows, JDK 25.0.1, Scala 3.9.0 and JMH 1.37. One fork, one thread, 512 MiB heap,
+three one-second warmups and five one-second measurements. The table rounds `gc.alloc.rate.norm` to whole bytes.
+
+```sh
+sbt 'benchmarks/Jmh/run -f 1 -wi 3 -i 5 -r 1s -w 1s -prof gc -jvmArgs "-Xms512m -Xmx512m" RenderBenchmark.build'
+```
 
 ## Rendering a query
 

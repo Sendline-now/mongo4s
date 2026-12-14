@@ -357,6 +357,7 @@ lazy val benchmarks = project
     name                  := "mongo4s-benchmarks",
     publish / skip        := true,
     mimaPreviousArtifacts := Set.empty,
+    Jmh / dependencyClasspath += Attributed.blank((Compile / packageBin).value),
     libraryDependencies ++= Seq(
       Dependencies.Benchmarks.mongo4catsCore,
       Dependencies.Benchmarks.mongo4catsCirce,
