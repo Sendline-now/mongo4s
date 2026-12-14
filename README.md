@@ -73,9 +73,9 @@ newer and JDK 17 or newer, 25 for `mongo4s-kyo`.
 ```scala
 import cats.effect.{IO, IOApp}
 
-import mongo4s.cats.{CatsStream, MongoClientResource}
-import mongo4s.bson.direct.WireCodec
+import mongo4s.cats.MongoClientResource
 import mongo4s.{Field, PrimaryKey}
+import mongo4s.bson.direct.WireCodec
 import mongo4s.repositories.BaseMongoRepository
 
 import mongo4s.cats.CatsInstances.given
@@ -98,12 +98,13 @@ object Main extends IOApp.Simple:
         _ <- users.upsert(User("1", "Alice", 30))
         alice <- users.findOne("1")
         adults <- users.findByFilter(Field.of[User, Int](_.age).gte(18))
+        _ <- IO.println((alice, adults))
       yield ()
     }
 ```
 
-Swap `mongo4s-cats` for `mongo4s-zio` / `mongo4s-kyo` / `mongo4s-rapid` and the matching `*Instances.given` import to
-change runtime — the body of the `for` is identical. What does change is how you take the client, since each runtime
+To change runtime, swap `mongo4s-cats` for `mongo4s-zio` / `mongo4s-kyo` / `mongo4s-rapid` and use the matching
+`*Instances.given` import. The database calls stay the same. Adapt the final print and the way you take the client. Each runtime
 keeps its own resource idiom: cats gives you a `Resource` to `.use`, ZIO a scoped `ZIO` and kyo a `Scope` effect (both
 bind inside the `for` and are discharged by `ZIO.scoped`/`Scope.run`), and rapid takes the body as a function —
 `MongoClientResource.fromConnectionString(uri) { client => … }`. See
@@ -548,9 +549,11 @@ chunk however long the stream is:
 collection.insertAll(users, chunkSize = 1000)   // users: S[User], from any of the four runtimes
 ```
 
-A failing chunk stops the stream. The `BulkWriteFailed` it raises counts positions from the start of the stream, not
-the chunk, and its `insertedCount` includes every earlier chunk, so a retry knows where to resume. With
-`InsertManyOptions.unordered` the failing chunk still writes what it can before the stream stops.
+A failing chunk stops the stream. `BulkWriteFailed.failureIndexes` gives the zero-based positions from the start of
+the stream as `Long`s in the same order as `failures`. The driver's `Int` positions and `BulkFailure.index` stop at
+`Int.MaxValue`. The full `result.insertedCount` includes earlier chunks and successful writes in the failing chunk.
+With `InsertManyOptions.unordered` later documents in that chunk may have succeeded, so the count alone cannot tell
+you where to resume.
 
 Each operation family has its own options type on purpose rather than one shared bag: `upsert` means nothing on a
 delete, and a type that offered it there would let you write down a request the server cannot answer.
@@ -893,7 +896,8 @@ Translation happens on the `Publisher` before any runtime sees it, so `IO`, `Tas
 stream get the same type for the same failure. What `MongoError.DuplicateKey` deliberately does *not* carry is the
 name of the index that was violated: the server sends it, but the driver's `WriteError.getDetails` comes back empty,
 so the only remaining source is the human-readable message — and scraping that would be a guess that silently
-changes with a server upgrade. Read `getMessage` when you need it.
+changes with a server upgrade. Driver messages can contain document values. For routine logging, record
+`error.code` and `error.labels` and leave out the full exception and connection string.
 
 ### Primary keys
 
@@ -2201,7 +2205,10 @@ users.findOneAndDelete("1")                                    // delete under a
 every field the codec writes except the kept ones, the key and `_id`, so an existing document keeps those fields as
 they were, and a new one is inserted without them. A field the codec leaves out — a `None` — is left as stored too,
 not removed. A kept field can be nested: keeping `profile.score` sets the other fields of `profile` one by one. It
-cannot lie inside an array or a map with a dot in one of its keys; such a call fails before it writes anything.
+cannot lie inside an array. Each field name used as a path segment must be nonempty, contain no dot and start with
+a character other than `$`. This applies at the root too. The whole input is checked before the first batch is sent.
+Keys inside a document written as a single value stay as they are.
+
 A `Repository` written by hand rather than through `BaseMongoRepository` inherits `findOneByFilter` and
 `estimatedCount`, built from its own methods, and implements the rest. `findOneAndReplace` answers the document after the replacement unless its options say
 `returningPrevious`, and both take the projection and sort options the collection's own do, the repository's
@@ -2910,11 +2917,13 @@ Every table, the methodology and the commands to reproduce them: **[BENCHMARKS.m
 
 ## Design notes
 
-Four decisions the rest of the library follows from: **Scala 3 only**, so field selectors can be macros and codecs
-can be `derives`; **no global state**, so codecs are per-collection and four backends coexist in one process;
-**`Effect[F]`'s `guaranteeCase` sees cancellation**, so an interrupted transaction rolls back instead of lingering;
-and **`Filter`/`Update` are a real AST**, not the driver's opaque builders, so the same query runs against MongoDB
-or against an in-memory buffer.
+Four decisions shape the library.
+
+* **Scala 3 only** lets field selectors use macros and codecs use `derives`.
+* **No global state** keeps codecs local to each collection and lets four backends coexist in one process.
+* **[Transactions roll back on cancellation](#sessions--transactions)** on `cats`, `zio` and `kyo`. On `rapid` a
+  cancelled transaction lasts until the server times it out.
+* **`Filter` and `Update` are syntax trees**, so the same query runs against MongoDB or an in-memory buffer.
 
 Each of those, the failure that motivated it, the sharp edges accepted along the way, and what was rejected:
 **[DESIGN.md](DESIGN.md)**.
