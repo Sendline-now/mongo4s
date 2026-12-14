@@ -2,8 +2,8 @@
 
 [← back to the README](README.md)
 
-Ten [JMH suites](benchmarks/src/main/scala/mongo4s/benchmarks) measured on 2026-12-14 with the library at
-`36b8eec`. The [query tests](#building-a-query) compare the published 7.0.0 core with the branch. The
+Ten [JMH suites](benchmarks/src/main/scala/mongo4s/benchmarks) measured on 2026-12-14 on the way from 7.0.0 to 7.1.0.
+The [query tests](#building-a-query) compare the published 7.0.0 core with the 7.1.0 one, named "current" below. The
 [wire codec](#bson-bytes) and [runtime](#runtime-overhead) tables include mongo4cats 0.8.0.
 
 **Reading the tables.** Each cell gives **ops/s ± JMH error / bytes allocated per operation**. For example,
@@ -152,6 +152,10 @@ The direct and bridged rows use the same derived codec. The third path uses a me
 [RuntimeBenchmark](benchmarks/src/main/scala/mongo4s/benchmarks/RuntimeBenchmark.scala) reuses connected clients
 on the same driver. Each fork starts with fresh collections. mongo4s uses medeia except for **cats direct**
 (`getDirectCollection`). mongo4cats uses circe except for **cats zio-json**.
+
+**The `mongo4s · zio` rows are from before its last change in 7.1.0** and show the cost that change removed: every
+single result went through a `ZStream`. In a before-and-after run on the same machine, `FindOneById` went from 88.8 to
+38.9 kB per call, level with `cats`, and `FindAll` from 436 to 358 kB. `FindStream` did not change.
 
 ### Reads
 

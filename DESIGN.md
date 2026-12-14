@@ -335,7 +335,7 @@ registers the entity's, so the output is read straight off the wire. It carries 
 type's fields all have to be present, the same rule a stored entity is read under.
 
 In the [cursor benchmark](BENCHMARKS.md#aggregation-through-a-cursor--real-mongodb), `aggregateDirect` reduced
-JVM allocation from 28.4 MB to 12.3 MB per 10,000-document query and increased throughput by 47%. With ten
+JVM allocation from 28.4 MB to 12.3 MB per 10,000-document query and increased throughput by 46%. With ten
 documents the throughput intervals overlapped. That small-result case is one reason to keep `aggregate` available.
 
 `distinct` is left alone deliberately: it reads one `BsonValue` per result rather than a document, so there is no
@@ -400,13 +400,17 @@ behind `Filter` being an AST rather than driver builders: a library that exists 
 `com.mongodb.*` in service code cannot then require you to catch `com.mongodb.MongoWriteException` and compare
 `getError.getCategory` to decide whether a unique index fired.
 
-**Where it happens is the interesting part.** There is no single point in the bridge: `cats` and `kyo` collect
-through `PublisherCollector`, `zio` goes through `zio-interop-reactivestreams`, and `rapid` runs everything —
+**Where it happens is the interesting part.** There is no single point in the bridge: `cats`, `zio` and `kyo`
+collect through `PublisherCollector` and stream each in a way of its own, and `rapid` runs everything —
 including `list` and `unit` — through `PublisherIterator`. Translating in any one of those would have covered some
 runtimes and some methods. So the translation wraps the `Publisher` itself, upstream of all of it, which is the only
 place all four runtimes and all five bridge methods provably meet. `RsBridgeBackendSpec` asserts it for `one`,
 `option`, `list`, `unit` *and* `stream` on every runtime, because "wrap the publisher here too" is exactly the kind
 of thing a fifth runtime would forget.
+
+Until `7.1.0` `zio` ran every operation through `zio-interop-reactivestreams`, a scope, a promise and a ring buffer for
+the one document of a `first`. It was the simplest code and looked harmless next to a round trip, until a benchmark
+over loopback showed 49 kB and up to 40% of the rate going into it. A stream is for streams.
 
 **Classification comes from the driver, not from a table of numbers.** `ErrorCategory.fromErrorCode` already knows
 which codes mean a duplicate key or an execution timeout, so `MongoError` asks it instead of hard-coding 11000 and

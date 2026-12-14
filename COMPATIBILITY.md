@@ -13,6 +13,16 @@
   `build.sbt`, so nothing is waived silently. A major release — `3.0.0`, `4.0.0`, `5.0.0`, `7.0.0` — has no such exceptions: its
   migration guide below is what the major version covers.
 
+## Upgrading from 7.0.0 to 7.1.0
+
+Binary compatible: MiMa checks `7.1.0` against `7.0.0` and finds nothing. Two things behave differently:
+
+* `upsertKeeping` fails with `IllegalArgumentException`, before it writes anything, when the codec writes a field at
+  the root whose name is empty, has a dot or starts with `$`. Such a name was read as a path and could overwrite a
+  field you asked to keep.
+* On `zio`, `all` asks the cursor for everything at once, as on `cats` and `kyo`. `RsBridgeConfig.bufferSize` bounds
+  streams there, and no longer `all`. Read a large result through `stream`.
+
 ## Upgrading from 6.x to 7.0.0
 
 Recompile: `7.0.0` is not binary compatible with `6.x`. Most calling code needs no edit, but read the first list even

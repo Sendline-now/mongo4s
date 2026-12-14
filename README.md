@@ -62,8 +62,8 @@ third-party codec library, nothing beyond `mongo4s-core`, which brings it in:
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "mongo4s-cats"         % "7.0.0", // mongo4s-core, the bson-direct codecs and cats-effect
-  "now.sendline" %% "mongo4s-repositories" % "7.0.0", // the CRUD repository used below
+  "now.sendline" %% "mongo4s-cats"         % "7.1.0", // mongo4s-core, the bson-direct codecs and cats-effect
+  "now.sendline" %% "mongo4s-repositories" % "7.1.0", // the CRUD repository used below
 )
 ```
 
@@ -1416,7 +1416,7 @@ On a collection opened with `getCollection` the same call still works — the `W
 codec — so the method is about the codec you have, not about which constructor you used.
 
 For pipelines returning many documents, `aggregateDirect` can save substantial decoding work. In the
-[cursor benchmark](BENCHMARKS.md#aggregation-through-a-cursor--real-mongodb), it handled **1.47×** as many
+[cursor benchmark](BENCHMARKS.md#aggregation-through-a-cursor--real-mongodb), it handled **1.46×** as many
 queries per second as the bridged path at 10,000 documents per query. At ten documents the rates overlapped.
 
 A pipeline that starts from no collection runs on the database: `$documents`, or `$currentOp` on `admin`. Its first
@@ -2503,7 +2503,7 @@ start from, and `save(run, position)` answers `false` once that run no longer ow
 ### Testing without a server
 
 For unit tests, `FakeMongoCollection` (in `mongo4s-testkit`, a published module — add it as
-`"now.sendline" %% "mongo4s-testkit" % "7.0.0" % Test`) implements `MongoCollection` in memory. The exact same
+`"now.sendline" %% "mongo4s-testkit" % "7.1.0" % Test`) implements `MongoCollection` in memory. The exact same
 `Filter`/`Update`/`Field` AST the real driver interprets is interpreted against an in-memory buffer instead, so
 repository logic is testable without a running MongoDB.
 
@@ -2721,9 +2721,8 @@ given RsBridgeConfig = RsBridgeConfig.default
   .withStrictSingleResult     // fail on a second result instead of taking the first
 ```
 
-`bufferSize` bounds memory against a fast cursor. On `cats` and `kyo` it does not apply to `all`, which asks for
-everything by definition; `zio` and `rapid` read `all` through the same buffered source as a stream, so it applies
-there. On `cats` it is also how many documents a stream gathers before it emits the first: fs2 hands a `Publisher`'s
+`bufferSize` bounds memory against a fast cursor. On `cats`, `zio` and `kyo` it does not apply to `all`, which asks for
+everything by definition; `rapid` reads `all` through the same buffered source as a stream, so it applies there. On `cats` it is also how many documents a stream gathers before it emits the first: fs2 hands a `Publisher`'s
 elements on in chunks of that size, so with the default of 256, `find().stream.take(1)` reads 256 documents — or the
 whole result, if smaller — before it answers. A stream read for its first few elements, or processed one document at
 a time as they arrive, wants a smaller `bufferSize`; change streams already use a buffer of one. `timeout` is a backstop for a cursor that stops signalling entirely — the driver has its own timeouts,
@@ -2784,7 +2783,7 @@ yet. On those, spans inside a transaction are still grouped under the transactio
 Published for `Scala 3.9 LTS` under `now.sendline`:
 
 ```scala
-"now.sendline" %% "mongo4s-<module>" % "7.0.0"
+"now.sendline" %% "mongo4s-<module>" % "7.1.0"
 ```
 
 | | Module | Notes |
@@ -2829,6 +2828,9 @@ still `mongo4s`, and MiMa checks it against `org.mongo4s` `5.0.0` and `5.1.1`. S
 version is moved to `now.sendline` by Maven and by sbt. The repository is
 [sendline-now/mongo4s](https://github.com/sendline-now/mongo4s), and the site is
 [oss.sendline.now/mongo4s](https://oss.sendline.now/mongo4s/).
+
+`7.1.0` is binary compatible with `7.0.0`. Single operations on `zio` no longer pay for a stream each, and
+`upsertKeeping` refuses a field name at the root that would have reached into a kept field.
 
 `7.0.0` makes the library say no where it used to guess. Equality never reads a value as an operator, `pull` removes
 equal elements only, `upsertKeeping` keeps nested fields, a lease that ended cannot be renewed or released again, and
