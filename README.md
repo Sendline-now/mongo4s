@@ -1415,9 +1415,9 @@ decode error rather than a default. `attempting` reports it per document.
 On a collection opened with `getCollection` the same call still works — the `WireCodec` is bridged to a document
 codec — so the method is about the codec you have, not about which constructor you used.
 
-It is worth reaching for when the pipeline returns *a lot*. Measured against a real MongoDB it is **1.42×** the
-bridged path over ten thousand documents and indistinguishable from it over ten, where the round trip is all there is
-— see [BENCHMARKS.md](BENCHMARKS.md#aggregation-through-a-cursor--real-mongodb).
+For pipelines returning many documents, `aggregateDirect` can save substantial decoding work. In the
+[cursor benchmark](BENCHMARKS.md#aggregation-through-a-cursor--real-mongodb), it handled **1.47×** as many
+queries per second as the bridged path at 10,000 documents per query. At ten documents the rates overlapped.
 
 A pipeline that starts from no collection runs on the database: `$documents`, or `$currentOp` on `admin`. Its first
 stage is raw, and the rest are the usual ones, rendered as written unless you pass a `FieldNaming`:
@@ -2902,18 +2902,14 @@ What changed in each release: **[CHANGELOG.md](CHANGELOG.md)**. What is not cove
 
 ## Benchmarks
 
-Nine JMH harnesses in [`benchmarks/`](benchmarks), against `mongo4cats` `0.8.0` as a reference point. The short
-version: `bson-direct`'s `WireCodec` writes and reads real BSON bytes **2.4–3.5×** faster than either `mongo4cats`
-codec and allocates up to **6.8×** less; against a real `MongoDB` the single-document operations land level for all
-six stacks, while bulk reads pull ahead — `mongo4cats` allocates **2.1–6.1×** more on `findAll`/`findStream`, reads
-`findAll` **1.12–1.36×** slower, and its `find(...).stream` runs at **1,471 ops/s** against `mongo4s`'s **3,109** on
-the same effect system (`mongo4cats` `0.7.18` ran it at 392; `0.8.0` closed most of that gap, not all).
+The [ten JMH suites](BENCHMARKS.md) separate codec work from calls to MongoDB. On the seven-field
+[BSON byte benchmark](BENCHMARKS.md#bson-bytes), `WireCodec` delivered **3.3–3.5×** the encode and decode
+throughput of the circe and zio-json codecs in mongo4cats 0.8.0.
 
-The server-backed rates were measured against `MongoDB` in Docker on macOS, where a bare `ping` inside the container
-costs 0.137 ms and the round trip is still most of a single-document call. They compare stacks honestly; read them as
-ratios rather than as throughput a server can deliver.
-
-Every table, the methodology and the commands to reproduce them: **[BENCHMARKS.md](BENCHMARKS.md)**.
+On cats-effect, [streaming 100 people into a list](BENCHMARKS.md#reading-100-people) completed **2,946**
+queries/s with a direct collection, **2,645** with medeia and **1,715** with mongo4cats + circe.
+These are single-client measurements on Linux under WSL 2 with MongoDB 8.2.12 on loopback. Median client
+`ping` was 135 µs. [Run the suites](BENCHMARKS.md#reproducing-the-run) on your own hardware to compare.
 
 ## Design notes
 
