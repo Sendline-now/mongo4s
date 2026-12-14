@@ -1,5 +1,6 @@
 package mongo4s.kyo
 
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicReference
 
 import kyo.*
@@ -26,14 +27,20 @@ trait KyoBridgeInstance:
         case Some(d) => Async.timeoutWithError(Duration.fromScala(d), Result.Failure(RsBridgeError.Timeout(d)))(kio)
         case None    => kio
 
-    private def collect[A](publisher: => Publisher[A], limit: Int): KIO[List[A]] =
+    private def awaiting[A, B](publisher: => Publisher[A])(future: Publisher[A] => CompletableFuture[B]): KIO[B] =
       withTimeout(
-        Sync.defer(
-          Abort.catching(
-            Async.fromCompletableFuture(PublisherCollector.collect(RsBridgeSupport.translating(publisher), limit))
-          )
-        )
+        Sync.defer {
+          Abort.catching[Throwable] {
+            val source = CancellablePublisher(RsBridgeSupport.translating(publisher))
+            Sync.ensure(Sync.defer(source.cancel())) {
+              Sync.defer(Abort.catching[Throwable](Async.fromCompletableFuture(future(source))))
+            }
+          }
+        }
       )
+
+    private def collect[A](publisher: => Publisher[A], limit: Int): KIO[List[A]] =
+      awaiting(publisher)(PublisherCollector.collect(_, limit))
 
     def list[A](publisher: => Publisher[A]): KIO[List[A]] = collect(publisher, Int.MaxValue)
 
@@ -46,13 +53,7 @@ trait KyoBridgeInstance:
         .flatMap(xs => liftEither(RsBridgeSupport.selectOption(xs, config.strictSingleResult)))
 
     def unit[A](publisher: => Publisher[A]): KIO[Unit] =
-      withTimeout(
-        Sync.defer(
-          Abort.catching(
-            Async.fromCompletableFuture(PublisherCollector.drain(RsBridgeSupport.translating(publisher)))
-          )
-        )
-      )
+      awaiting(publisher)(PublisherCollector.drain)
 
     private def tagsOf[A](ev: Streamable[KStream, A]): KyoBridgeInstance.KyoStreamable[A] =
       ev match

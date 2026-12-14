@@ -3,6 +3,8 @@ package mongo4s.kyo
 import java.util.concurrent.{CountDownLatch, TimeUnit}
 import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
 
+import scala.concurrent.duration.FiniteDuration
+
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -55,8 +57,21 @@ object KyoBridgeSpec:
           def cancel(): Unit         = cancelled.countDown()
       )
 
+  final class SlowPublisher[A](pause: FiniteDuration) extends Publisher[A]:
+    val requested: CountDownLatch = CountDownLatch(1)
+    val cancelled: CountDownLatch = CountDownLatch(1)
+
+    def subscribe(subscriber: Subscriber[? >: A]): Unit =
+      subscriber.onSubscribe(
+        new Subscription:
+          def request(n: Long): Unit =
+            requested.countDown()
+            Thread.sleep(pause.toMillis)
+          def cancel(): Unit         = cancelled.countDown()
+      )
+
 final class KyoBridgeSpec extends AnyWordSpec, Matchers:
-  import KyoBridgeSpec.{IdlePublisher, ListPublisher, NeverPublisher}
+  import KyoBridgeSpec.{IdlePublisher, ListPublisher, NeverPublisher, SlowPublisher}
 
   private val bridge = summon[RsBridge[KIO, KStream]]
   private val effect = summon[Effect[KIO]]
@@ -123,6 +138,56 @@ final class KyoBridgeSpec extends AnyWordSpec, Matchers:
       )
 
       publisher.cancelled.await(5, TimeUnit.SECONDS) shouldBe true
+    }
+  }
+
+  "a kyo operation that waits for a server which does not answer" should {
+    val operations = List[Publisher[Int] => KIO[Any]](
+      publisher => effect.map(bridge.one(publisher))(identity[Any]),
+      publisher => effect.map(bridge.option(publisher))(identity[Any]),
+      publisher => effect.map(bridge.list(publisher))(identity[Any]),
+      publisher => effect.map(bridge.unit(publisher))(identity[Any]),
+    )
+
+    "fail, not panic, when the publisher cannot be built or subscribed to" in {
+      val boom                        = IllegalStateException("boom")
+      val refusing: Publisher[Int]    = _ => throw boom
+      def unbuildable: Publisher[Int] = throw boom
+
+      run(Abort.run[Throwable](bridge.one(refusing))) shouldBe Result.Failure(boom)
+      run(Abort.run[Throwable](bridge.unit(unbuildable))) shouldBe Result.Failure(boom)
+    }
+
+    "cancel the subscription when its fiber is interrupted" in {
+      operations.foreach { operation =>
+        val publisher = IdlePublisher[Int]()
+
+        run(
+          for
+            fiber <- Fiber.initUnscoped(operation(publisher))
+            _     <- Async.sleep(Duration.fromScala(100.millis))
+            _     <- fiber.interrupt
+          yield ()
+        )
+
+        publisher.cancelled.await(5, TimeUnit.SECONDS) shouldBe true
+      }
+    }
+
+    "cancel the subscription even when the interruption lands while it is being made" in {
+      operations.foreach { operation =>
+        val publisher = SlowPublisher[Int](100.millis)
+
+        run(
+          for
+            fiber <- Fiber.initUnscoped(operation(publisher))
+            _     <- Sync.defer(publisher.requested.await())
+            _     <- fiber.interrupt
+          yield ()
+        )
+
+        publisher.cancelled.await(5, TimeUnit.SECONDS) shouldBe true
+      }
     }
   }
 
