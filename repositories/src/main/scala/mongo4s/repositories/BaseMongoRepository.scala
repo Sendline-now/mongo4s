@@ -272,15 +272,15 @@ object BaseMongoRepository:
 
   private def settingAllBut[E](document: BsonDocument, kept: List[List[String]], under: FieldPath): List[Update[E]] =
     document.entrySet.asScala.toList.flatMap { entry =>
-      val name  = entry.getKey
+      val name = entry.getKey
+
+      if name.isEmpty || name.startsWith("$") || name.contains('.')
+      then
+        val parent = if under.isEmpty then "the document root" else under.render(FieldNaming.identity)
+        throw IllegalArgumentException(s"upsertKeeping cannot name '$name' under $parent as a single path segment")
+
       val path  = under.stored(name)
       val inner = kept.collect { case `name` :: rest => rest }
-
-      if !under.isEmpty && (name.isEmpty || name.startsWith("$") || name.contains('.'))
-      then
-        throw IllegalArgumentException(
-          s"upsertKeeping sets the fields beside a kept one by path, and no path can name '$name' under ${under.render(FieldNaming.identity)}"
-        )
 
       if inner.isEmpty
       then List(Update.Set[E](path, entry.getValue))

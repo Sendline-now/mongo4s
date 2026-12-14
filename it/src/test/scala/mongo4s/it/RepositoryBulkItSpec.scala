@@ -75,6 +75,33 @@ final class RepositoryBulkItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, B
 
   "upsertKeeping a nested field" should {
 
+    "reject a dotted root name in a later batch before any write reaches the server" in {
+      given PrimaryKey[BsonDocument, String] = PrimaryKey.storedId(_.getString("_id").getValue)
+
+      val original = BsonDocument.parse("""{"_id": "1", "profile": {"score": 7}}""")
+      val fine     = BsonDocument.parse("""{"_id": "2", "profile": {"name": "eve"}}""")
+      val dotted   = BsonDocument.parse("""{"_id": "1", "profile.score": 99}""")
+      val kept     = List(Field.stored[BsonDocument, Int]("profile.score").path)
+
+      val program = MongoClient
+        .fromConnectionString[IO, S](container.getConnectionString)
+        .bracket { client =>
+          for
+            database   <- client.getDatabase("repository_bulk_it")
+            collection <- database.getCollection[BsonDocument]("keeping_dotted")
+            repo        = BaseMongoRepository[IO, S, BsonDocument, String](collection, batchSize = 1)
+            _          <- repo.insertOne(original)
+            result     <- repo.upsertKeeping(List(fine, dotted), kept).attempt
+            stored     <- collection.find().all
+          yield (result, stored)
+        }(_.close)
+
+      program.timeout(30.seconds).asserting { (result, stored) =>
+        stored shouldBe List(original)
+        result.left.toOption.get shouldBe an[IllegalArgumentException]
+      }
+    }
+
     "set the fields beside it and leave it as stored, the way the fake does" in {
       given PrimaryKey[BsonDocument, String] = PrimaryKey.storedId(_.getString("_id").getValue)
 

@@ -121,6 +121,29 @@ final class RepositoryAdditionsSpec extends AsyncWordSpec, AsyncIOSpec, Matchers
     def doc(json: String) = BsonDocument.parse(json)
     val score             = List(Field.stored[BsonDocument, Int]("profile.score").path)
 
+    "reject invalid root segments even in a later batch, before changing a kept field or inserting anything" in {
+      val repository = FakeRepository[IO, S, BsonDocument, String](batchSize = 1)
+      val original   = doc("""{"_id": "1", "profile": {"score": 7}}""")
+      val fine       = doc("""{"_id": "2", "profile": {"name": "eve"}}""")
+
+      for
+        _      <- repository.insertOne(original)
+        errors <- List("profile.score", "", "$score").traverse { name =>
+                    val invalid = BsonDocument("_id", BsonString("1")).append(name, BsonInt32(99))
+                    repository.upsertKeeping(List(fine, invalid), score).attempt
+                  }
+      yield
+        repository.fake.snapshot shouldBe List(original)
+        errors.foreach(_.left.toOption.get shouldBe an[IllegalArgumentException])
+    }
+
+    "leave the keys inside a document written as a whole alone" in {
+      val repository = FakeRepository[IO, S, BsonDocument, String]()
+      val entity     = doc("""{"_id": "1", "tags": {"a.b": 1}}""")
+
+      repository.upsertKeeping(List(entity), score).asserting(_ => repository.fake.snapshot shouldBe List(entity))
+    }
+
     "refuse what it cannot keep before writing anything" in {
       val repository = FakeRepository[IO, S, BsonDocument, String](batchSize = 1)
       val fine       = doc("""{"_id": "1", "profile": {"name": "new", "score": 99}}""")
