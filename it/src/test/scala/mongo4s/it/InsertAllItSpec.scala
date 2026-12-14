@@ -56,6 +56,7 @@ final class InsertAllItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, Before
         yield failed match
           case Left(error: MongoError.BulkWriteFailed) =>
             error.failures.map(failure => (failure.index, failure.isDuplicateKey)) shouldBe List((1502, true))
+            error.failureIndexes shouldBe List(1502L)
             error.result.insertedCount shouldBe 1502L
             stored shouldBe 1503L
           case other                                   => fail(s"expected a BulkWriteFailed, got $other")
@@ -71,6 +72,7 @@ final class InsertAllItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, Before
         yield failed match
           case Left(error: MongoError.BulkWriteFailed) =>
             error.failures.map(_.index) shouldBe List(4)
+            error.failureIndexes shouldBe List(4L)
             error.result.insertedCount shouldBe 9L
             stored shouldBe 10L
           case other                                   => fail(s"expected a BulkWriteFailed, got $other")

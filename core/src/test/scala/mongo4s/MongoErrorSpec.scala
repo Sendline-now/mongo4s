@@ -116,14 +116,20 @@ final class MongoErrorSpec extends AnyWordSpec, Matchers:
       MongoError.bulkWriteFailed(bulk).after(10, mongo4s.results.BulkWriteResult.none).writeConcernErrors.map(_.code) shouldBe List(64)
     }
 
-    "stop counting at the largest Int rather than wrap round, when a stream was longer than one" in {
-      val error  = com.mongodb.bulk.BulkWriteError(11000, "duplicate", org.bson.BsonDocument(), 3)
-      val bulk   = MongoBulkWriteException(BulkWriteResult.unacknowledged(), java.util.List.of(error), null, address, Set.empty[String].asJava)
+    "keep the exact positions and count beyond the driver's Int range, including successes in the failing chunk" in {
+      val errors = List(3, 7).map(index => BulkWriteError(11000, "duplicate", BsonDocument(), index))
+      val result = mongo4s.results.BulkWriteResult.none.copy(insertedCount = 8L)
+      val bulk   = MongoBulkWriteException(result.toDriver, errors.asJava, null, address, Set("label").asJava)
       val before = mongo4s.results.BulkWriteResult.none.copy(insertedCount = 3000000000L)
-      val failed = MongoError.bulkWriteFailed(bulk).after(3000000000L, before)
+      val chunk  = MongoError.bulkWriteFailed(bulk)
+      val failed = chunk.after(before.insertedCount, before)
 
-      failed.failures.map(_.index) shouldBe List(Int.MaxValue)
-      failed.result.insertedCount shouldBe Int.MaxValue.toLong
+      chunk.failureIndexes shouldBe List(3L, 7L)
+      failed.failureIndexes shouldBe List(3000000003L, 3000000007L)
+      failed.result.insertedCount shouldBe 3000000008L
+      failed.failures.map(_.index) shouldBe List(Int.MaxValue, Int.MaxValue)
+      failed.cause.getWriteResult.getInsertedCount shouldBe Int.MaxValue
+      failed.labels should contain("label")
     }
 
     "list every write-concern failure of a client bulk write" in {
