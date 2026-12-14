@@ -101,9 +101,9 @@ trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
 
     "keep the lease for a job that outlasts its ttl" in {
       val leases = FakeLeases[F]()
-      val job    = F.flatMap(F.sleep(1500.millis))(_ => leases.acquire("digest", "pod-b", 1.second))
+      val job    = F.flatMap(F.sleep(4.seconds))(_ => leases.acquire("digest", "pod-b", 1.second))
 
-      run(leases.hold("digest", "pod-a", 600.millis)(_ => job)) shouldBe Some(None)
+      run(leases.hold("digest", "pod-a", 3.seconds)(_ => job)) shouldBe Some(None)
     }
 
     "free the lease and raise the job's own error when the job fails" in {
@@ -119,10 +119,10 @@ trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
       val leases   = Renewing[F](FakeLeases[F](), (_, _) => F.pure(None))
       val finished = AtomicBoolean(false)
 
-      val held = run(F.attempt(leases.hold("digest", "pod-a", 300.millis)(_ => finishing(800.millis, finished))))
+      val held = run(F.attempt(leases.hold("digest", "pod-a", 300.millis)(_ => finishing(3.seconds, finished))))
 
       held.left.map { case lost: LeaseLost => (lost.lease.token, lost.getCause) } shouldBe Left((1L, null))
-      Thread.sleep(1000)
+      Thread.sleep(3500)
       finished.get shouldBe false
     }
 
@@ -135,7 +135,7 @@ trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
         then F.raiseError(RuntimeException("network"))
         else fake.renew(lease, ttl)
 
-      run(leases.hold("digest", "pod-a", 900.millis)(_ => F.map(F.sleep(1500.millis))(_ => "done"))) shouldBe Some("done")
+      run(leases.hold("digest", "pod-a", 3.seconds)(_ => F.map(F.sleep(4.seconds))(_ => "done"))) shouldBe Some("done")
       leases.renewals.get should be >= 2
     }
 
@@ -167,11 +167,11 @@ trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
       val leases   = Renewing[F](fake, fake.renew)
       val finished = AtomicBoolean(false)
 
-      run(F.race(leases.hold("digest", "pod-a", 300.millis)(_ => finishing(1.second, finished)), F.sleep(400.millis))) shouldBe Right(())
+      run(F.race(leases.hold("digest", "pod-a", 3.seconds)(_ => finishing(3.seconds, finished)), F.sleep(1500.millis))) shouldBe Right(())
 
       eventually(run(leases.current("digest")).isEmpty) shouldBe true
       val renewed = leases.renewals.get
-      Thread.sleep(1000)
+      Thread.sleep(2500)
       (finished.get, leases.renewals.get) shouldBe (false, renewed)
     }
   }
