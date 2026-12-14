@@ -5,7 +5,7 @@ import zio.{Duration, Task, ZIO}
 import zio.interop.reactivestreams.publisherToStream
 import org.reactivestreams.Publisher
 
-import mongo4s.internal.RsBridgeSupport
+import mongo4s.internal.{PublisherCollector, RsBridgeSupport}
 import mongo4s.{Effect, RsBridge, RsBridgeConfig, RsBridgeError, Streamable}
 
 trait TaskToBridgeInstance:
@@ -18,40 +18,28 @@ trait TaskToBridgeInstance:
         case Some(d) => task.timeoutFail(RsBridgeError.Timeout(d))(Duration.fromScala(d))
         case None    => task
 
-    private def sourceOf[A](publisher: => Publisher[A], bufferSize: Int = config.bufferSize): ZStream[Any, Throwable, A] =
-      ZStream.unwrap(
-        ZIO.attempt(RsBridgeSupport.translating(publisher)).map { publisher =>
-          publisherToStream(publisher).toZIOStream(bufferSize)
-        }
-      )
+    private def collect[A](publisher: => Publisher[A], limit: Int): Task[List[A]] =
+      withTimeout(ZIO.fromCompletionStage(PublisherCollector.collect(RsBridgeSupport.translating(publisher), limit)))
 
-    def list[A](publisher: => Publisher[A]): Task[List[A]] =
-      withTimeout(sourceOf(publisher).runCollect.map(_.toList))
+    def list[A](publisher: => Publisher[A]): Task[List[A]] = collect(publisher, Int.MaxValue)
 
     def unit[A](publisher: => Publisher[A]): Task[Unit] =
-      withTimeout(sourceOf(publisher).runDrain)
+      withTimeout(ZIO.fromCompletionStage(PublisherCollector.drain(RsBridgeSupport.translating(publisher))))
 
     def one[A](publisher: => Publisher[A]): Task[A] =
-      withTimeout(
-        probe(publisher).flatMap { xs =>
-          ZIO.fromEither(
-            RsBridgeSupport.selectOne(xs, config.strictSingleResult)
-          )
-        }
-      )
+      collect(publisher, RsBridgeSupport.SingleResultProbe)
+        .flatMap(xs => ZIO.fromEither(RsBridgeSupport.selectOne(xs, config.strictSingleResult)))
 
     def option[A](publisher: => Publisher[A]): Task[Option[A]] =
-      withTimeout(
-        probe(publisher).flatMap { xs =>
-          ZIO.fromEither(RsBridgeSupport.selectOption(xs, config.strictSingleResult))
-        }
-      )
-
-    private def probe[A](publisher: => Publisher[A]): Task[List[A]] =
-      sourceOf(publisher, RsBridgeSupport.SingleResultProbe).take(RsBridgeSupport.SingleResultProbe).runCollect.map(_.toList)
+      collect(publisher, RsBridgeSupport.SingleResultProbe)
+        .flatMap(xs => ZIO.fromEither(RsBridgeSupport.selectOption(xs, config.strictSingleResult)))
 
     def stream[A](publisher: => Publisher[A])(using Streamable[ZioStream, A]): ZStream[Any, Throwable, A] =
-      sourceOf(publisher)
+      ZStream.unwrap(
+        ZIO.attempt(RsBridgeSupport.translating(publisher)).map { publisher =>
+          publisherToStream(publisher).toZIOStream(config.bufferSize)
+        }
+      )
 
     override def foldChunks[A, B](elements: ZStream[Any, Throwable, A], chunkSize: Int, initial: B)(
         step: (B, List[A]) => Task[B]

@@ -107,6 +107,33 @@ final class ZioBridgeSpec extends AnyWordSpec, Matchers:
     }
   }
 
+  "a zio operation that waits for a server which does not answer" should {
+    "stop when its fiber is interrupted, and cancel the subscription" in {
+      val operations = List[Publisher[Int] => Task[Any]](bridge.one(_), bridge.option(_), bridge.list(_), bridge.unit(_))
+
+      operations.foreach { operation =>
+        val publisher = IdlePublisher[Int]()
+
+        val stopped = run(
+          for
+            fiber <- operation(publisher).fork
+            _     <- ZIO.attemptBlocking(publisher.waiting.await(5, TimeUnit.SECONDS))
+            ended <- fiber.interrupt.disconnect.timeout(zio.Duration.fromMillis(5000))
+          yield ended.exists(_.isInterrupted)
+        )
+
+        (stopped, publisher.cancelled.await(1, TimeUnit.SECONDS)) shouldBe (true, true)
+      }
+    }
+
+    "fail, not die, when the publisher cannot be built" in {
+      val boom = IllegalArgumentException("boom")
+
+      run(bridge.one[Int](throw boom).either) shouldBe Left(boom)
+      run(bridge.unit[Int](throw boom).either) shouldBe Left(boom)
+    }
+  }
+
   "zio RsBridge with strictSingleResult" should {
     given RsBridgeConfig = RsBridgeConfig.default.withStrictSingleResult
     val strictBridge     = summon[RsBridge[Task, ZioStream]]
