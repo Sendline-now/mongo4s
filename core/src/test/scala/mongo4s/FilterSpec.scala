@@ -212,6 +212,20 @@ final class FilterSpec extends AnyWordSpec with Matchers:
       filter.toBson(FieldNaming.snakeCase).toJson shouldBe """{"$and": [{"age": {"$gt": 18}}, {"first_name": "bob"}]}"""
     }
 
+    "keep the order of a list of conditions, flattening only the matching operator and simplifying all and none" in {
+      val age   = Field.of[User, Int](_.age)
+      val terms = List(age.gt(18), age.lt(65), age.notEqualTo(30))
+      val all   = Filter.all[User]
+      val none  = Filter.none[User]
+
+      Filter.and(terms*) shouldBe Filter.And(terms)
+      Filter.or(terms*) shouldBe Filter.Or(terms)
+      Filter.and(terms.head, all, Filter.And(terms.tail)) shouldBe Filter.And(terms)
+      Filter.or(terms.head, none, Filter.Or(terms.tail)) shouldBe Filter.Or(terms)
+      Filter.and(terms.head, Filter.And(List(none, all))) shouldBe none
+      Filter.or(terms.head, Filter.Or(List(all, none))) shouldBe all
+    }
+
     "chain into one flat $and or $or rather than nesting one inside the next" in {
       val age   = Field.of[User, Int](_.age)
       val chain = age.gt(18) && age.lt(65) && age.notEqualTo(30)
