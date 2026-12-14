@@ -247,17 +247,15 @@ cost: they carry the nested shape, and `WireCodec.from(codec, codec)` — a code
 
 **An unread field is marked, not `null`.** A derived product told a field it had not read from one it had by a `null`
 in the slot, so a codec that reads `null` as a value — a Java type, a nullable interop field — was reported missing.
-The slots are filled with a marker first. Measured, because this loop is the decode path: decoding is unchanged
-within noise. Reading the codecs' `lazy val` into a local once per document, which the audit suggested, cost seven
-percent in `readFields` and was left out; `writeFields` takes the local and reads fields by position rather than
-through `productIterator`, and is four percent faster for it.
+The slots are filled with a marker first. `writeFields` reads the codecs' `lazy val` into a local once per
+document and reads fields by position. Moving the same lookup into a local slowed down `readFields` in an
+earlier experiment, so that part stayed unchanged.
 
-**The performance work was measured on what the consumers store, and two of the audit's guesses did not survive
-it.** The codec benchmarks had a seven-field entity; `WideEntityBenchmark` models the hottest consumer write — optional
-fields, a sum, an enum-keyed map of twenty-six-field scores — so a change shows where it matters. The audit blamed the
-`Some` that `indexOf.get` returns for part of decode's garbage: the allocation figure does not move when it goes, since
-the JIT removes it. It also suggested reading the codecs' `lazy val` into a local, which costs decode seven percent
-and is applied to encode only. What did show was a copy nobody had named — `Tuple.fromArray` copying each product's
+**Measuring a wider entity.** The codec benchmarks had a seven-field entity.
+[WideEntityBenchmark](BENCHMARKS.md#a-consumer-shaped-entity--wide-optional-nested) adds optional fields,
+a sum and an enum-keyed map of twenty-six-field scores. The audit blamed the
+`Some` that `indexOf.get` returns for part of decode's garbage. Removing it made no measurable difference to
+allocations. What did show was a copy nobody had named — `Tuple.fromArray` copying each product's
 fields once more before the constructor read them — and on the rendering side, `snakeCase` boxing a `Char` per letter
 and the overlap check splitting every path into arrays. Three items were left alone on purpose: `aggregateDirect`
 assembling a codec registry per call, which the ten-document row of `AggregateBenchmark` shows lost in the round
@@ -336,10 +334,9 @@ asterisk. `aggregateDirect[B]` takes a `WireCodec[B]` instead and registers it t
 registers the entity's, so the output is read straight off the wire. It carries the strictness with it — the output
 type's fields all have to be present, the same rule a stored entity is read under.
 
-The size of that asterisk is now measured rather than assumed: over ten thousand documents `aggregateDirect` is 1.4×
-the bridged path against a real server, and over ten it is a wash, because the round trip and the server's work are
-the whole cost at that scale. Both halves are in [BENCHMARKS.md](BENCHMARKS.md); the second half is the reason
-`aggregate` was never deprecated in favour of it.
+In the [cursor benchmark](BENCHMARKS.md#aggregation-through-a-cursor--real-mongodb), `aggregateDirect` reduced
+JVM allocation from 28.4 MB to 12.3 MB per 10,000-document query and increased throughput by 47%. With ten
+documents the throughput intervals overlapped. That small-result case is one reason to keep `aggregate` available.
 
 `distinct` is left alone deliberately: it reads one `BsonValue` per result rather than a document, so there is no
 intermediate tree to skip and nothing to win.
@@ -549,8 +546,7 @@ element, and the case that fails is a stream with no element coming.
 On `cats`, fs2's `StreamSubscriber` waits for each element in `F.async_`, which cats-effect defines as uncancelable, so
 `cancel`, `timeout` and `interruptWhen` all waited for the next element. Nothing wrapped around it helps, since the
 finalizer that would wake the wait runs only after the wait ends. `ChunkSubscriber` replaces it: the same demand, one
-chunk at a time, with the wait in `F.async` and a finalizer that cancels the subscription. In a loop with no database
-behind it, it is also 1.5 to 2 times faster, which is not why it exists.
+chunk at a time, with the wait in `F.async` and a finalizer that cancels the subscription.
 
 On `kyo`, `StreamSubscriber` cancels the subscription when the stream's scope closes, except in the one state an
 interrupted stream is in: waiting. The fiber stopped and the cursor stayed open on the server. `CancellablePublisher`
@@ -1280,11 +1276,10 @@ the server's `approximate` method, which a fake could only imitate; windows and 
 expressions, which the fake does not. Each is refused by name. `$fill`, which only fills values in sort order, is
 simulated — including the explicit `null` the server writes where there is nothing to fill from.
 
-**Batching rapid's demand.** rapid's stream asks the cursor for one more document each time it takes one, where
-fs2 asks by the chunk. Measured before changing it: against a real MongoDB, rapid's `findStream` runs at 3,179 ops/s
-against 3,174 for cats-effect and 3,044 for zio, in the same sitting ([BENCHMARKS.md](BENCHMARKS.md)), and at 3,262 against 3,109
-and 3,029 when the `5.1.0` build was measured. A per-element `request` is lost in the decode and the round trip, so
-the simpler code stays.
+**Batching rapid's demand.** rapid requests another document each time it consumes one. fs2 requests a chunk
+at a time. The [100-document stream benchmark](BENCHMARKS.md#reading-100-people) includes the driver, decoding
+and collection into a list. It gives us a way to check for regressions across runtimes. To isolate the cost
+of demand, we would need to compare both strategies within rapid itself.
 
 **Copying every `BsonDocument` the API accepts.** `Filter.Raw`, `Stage.Raw`, hints and resume tokens are taken as
 given, not cloned: mongo4s never writes into them, so aliasing only matters if the caller mutates a document after
@@ -1294,9 +1289,7 @@ handing it over. `Update.Raw` is the exception, cloned because rendering used to
 `Step.Stop` *inside* `transform`, so it needs element n+1 to arrive before it stops. On an infinite change stream
 carrying exactly n events it blocks forever. Not fixable from here.
 
-**A circe bridge.** There is no `mongo4s-bson-circe` module, and there is not going to be one. circe is a *JSON*
-codec: routing an entity through it means `case class → circe → some BSON tree → org.bson`, which is the same
-`case class ↔ circe ↔ mongo4cats.Bson ↔ org.Bson` trip [BENCHMARKS.md](BENCHMARKS.md) measures at 1.9–3.5× slower on
-decode. That cost is the reason `mongo4s` exists; shipping a first-class path back to it would be arguing against
-the library's own premise. A model already on circe should get a `BsonDocumentCodec[A]` written against BSON
-directly — `bson-direct` derives one with no third-party dependency at all.
+**A circe bridge.** Routing a model through circe adds intermediate JSON and BSON representations. In the
+[byte benchmark](BENCHMARKS.md#bson-bytes), the mongo4cats circe decoder allocated 8,040 bytes per person
+and `WireCodec` allocated 1,195. This measures the full codec paths, including their adapters. A model that
+already uses circe can derive a separate BSON codec with `bson-direct`.
