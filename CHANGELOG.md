@@ -28,6 +28,8 @@ Binary compatible with `7.0.0`, checked by MiMa.
 ### Fixed
 
 - `upsertKeeping` rejects a dotted, empty or dollar-prefixed field name at the root before writing any batch.
+- On `kyo`, interrupting an operation while it is being sent cancels it. The subscription stayed open until the server
+  answered when the interruption landed before the runtime had attached its own cancellation.
   A literal `"profile.score"` could otherwise overwrite a nested `score` that the caller asked to keep.
 - `insertAll` preserves the full `result.insertedCount` on failure even past `Int.MaxValue`.
 
