@@ -1,5 +1,7 @@
 package mongo4s.zio
 
+import java.util.concurrent.CompletableFuture
+
 import zio.stream.ZStream
 import zio.{Duration, Task, ZIO}
 import zio.interop.reactivestreams.publisherToStream
@@ -18,13 +20,22 @@ trait TaskToBridgeInstance:
         case Some(d) => task.timeoutFail(RsBridgeError.Timeout(d))(Duration.fromScala(d))
         case None    => task
 
+    private def awaiting[A](future: => CompletableFuture[A]): Task[A] =
+      withTimeout(
+        ZIO.uninterruptibleMask { restore =>
+          ZIO.attempt(future).flatMap { started =>
+            restore(ZIO.fromCompletionStage(started)).onInterrupt(ZIO.succeed(started.cancel(false)))
+          }
+        }
+      )
+
     private def collect[A](publisher: => Publisher[A], limit: Int): Task[List[A]] =
-      withTimeout(ZIO.fromCompletionStage(PublisherCollector.collect(RsBridgeSupport.translating(publisher), limit)))
+      awaiting(PublisherCollector.collect(RsBridgeSupport.translating(publisher), limit))
 
     def list[A](publisher: => Publisher[A]): Task[List[A]] = collect(publisher, Int.MaxValue)
 
     def unit[A](publisher: => Publisher[A]): Task[Unit] =
-      withTimeout(ZIO.fromCompletionStage(PublisherCollector.drain(RsBridgeSupport.translating(publisher))))
+      awaiting(PublisherCollector.drain(RsBridgeSupport.translating(publisher)))
 
     def one[A](publisher: => Publisher[A]): Task[A] =
       collect(publisher, RsBridgeSupport.SingleResultProbe)

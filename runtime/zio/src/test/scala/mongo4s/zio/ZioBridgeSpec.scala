@@ -5,7 +5,7 @@ import java.util.concurrent.{CountDownLatch, TimeUnit}
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.matchers.should.Matchers
 
-import zio.{Exit, Runtime, Task, Unsafe, ZIO}
+import zio.{Exit, FiberId, Promise, Runtime, Task, Unsafe, ZIO}
 import org.reactivestreams.{Publisher, Subscriber, Subscription}
 
 import mongo4s.{Effect, ExitCase, RsBridge, RsBridgeConfig, RsBridgeError}
@@ -54,8 +54,19 @@ object ZioBridgeSpec:
           def cancel(): Unit         = cancelled.countDown()
       )
 
+  final class InterruptingPublisher[A] extends Publisher[A]:
+    val cancelled: CountDownLatch       = CountDownLatch(1)
+    @volatile var interrupt: () => Unit = () => ()
+
+    def subscribe(subscriber: Subscriber[? >: A]): Unit =
+      subscriber.onSubscribe(
+        new Subscription:
+          def request(n: Long): Unit = interrupt()
+          def cancel(): Unit         = cancelled.countDown()
+      )
+
 final class ZioBridgeSpec extends AnyWordSpec, Matchers:
-  import ZioBridgeSpec.{IdlePublisher, ListPublisher, NeverPublisher}
+  import ZioBridgeSpec.{IdlePublisher, InterruptingPublisher, ListPublisher, NeverPublisher}
 
   private val bridge = summon[RsBridge[Task, ZioStream]]
   private val effect = summon[Effect[Task]]
@@ -120,6 +131,26 @@ final class ZioBridgeSpec extends AnyWordSpec, Matchers:
             _     <- ZIO.attemptBlocking(publisher.waiting.await(5, TimeUnit.SECONDS))
             ended <- fiber.interrupt.disconnect.timeout(zio.Duration.fromMillis(5000))
           yield ended.exists(_.isInterrupted)
+        )
+
+        (stopped, publisher.cancelled.await(1, TimeUnit.SECONDS)) shouldBe (true, true)
+      }
+    }
+
+    "cancel the subscription even when the interruption lands while it is being made" in {
+      val operations = List[Publisher[Int] => Task[Any]](bridge.one(_), bridge.option(_), bridge.list(_), bridge.unit(_))
+
+      operations.foreach { operation =>
+        val publisher = InterruptingPublisher[Int]()
+
+        val stopped = run(
+          for
+            ready <- Promise.make[Nothing, Unit]
+            fiber <- (ready.await *> operation(publisher)).fork
+            _     <- ZIO.succeed { publisher.interrupt = () => run(fiber.interruptAsFork(FiberId.None)) }
+            _     <- ready.succeed(())
+            exit  <- fiber.await
+          yield exit.isInterrupted
         )
 
         (stopped, publisher.cancelled.await(1, TimeUnit.SECONDS)) shouldBe (true, true)
