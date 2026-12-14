@@ -8,6 +8,23 @@ Notable changes per release. Breaking changes and how to migrate are in
 This file starts at `2.0.0`. `1.0.0` was released without one, and `1.1.0` was never published — its changes are
 part of `2.0.0` below.
 
+## Unreleased
+
+### Added
+
+- `BulkWriteFailed.failureIndexes` gives the exact zero-based `Long` positions of failed writes, in the same order
+  as `failures`. The existing `BulkFailure.index` stays an `Int` for compatibility.
+
+### Changed
+
+- `Filter.and` and `Filter.or` reuse a flat list of conditions when it needs no simplification.
+
+### Fixed
+
+- `upsertKeeping` rejects a dotted, empty or dollar-prefixed field name at the root before writing any batch.
+  A literal `"profile.score"` could otherwise overwrite a nested `score` that the caller asked to keep.
+- `insertAll` preserves the full `result.insertedCount` on failure even past `Int.MaxValue`.
+
 ## 7.0.0
 
 A major release: some calls that used to guess are refused, and some traits ask more of an implementation of your own.
