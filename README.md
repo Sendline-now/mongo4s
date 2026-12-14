@@ -2908,10 +2908,10 @@ The [ten JMH suites](BENCHMARKS.md) separate codec work from calls to MongoDB. O
 [BSON byte benchmark](BENCHMARKS.md#bson-bytes), `WireCodec` delivered **3.3–3.5×** the encode and decode
 throughput of the circe and zio-json codecs in mongo4cats 0.8.0.
 
-On cats-effect, [streaming 100 people into a list](BENCHMARKS.md#reading-100-people) completed **2,971**
-queries/s with a direct collection, **2,688** with medeia and **1,676** with mongo4cats + circe.
+On cats-effect, [streaming 100 people into a list](BENCHMARKS.md#reading-100-people) completed **2,853**
+queries/s with a direct collection, **2,683** with medeia and **1,681** with mongo4cats + circe.
 These are single-client measurements on Linux under WSL 2 with MongoDB 8.2.12 on loopback. Median client
-`ping` was 120 µs. [Run the suites](BENCHMARKS.md#reproducing-the-run) on your own hardware to compare.
+`ping` was 131 µs. [Run the suites](BENCHMARKS.md#reproducing-the-run) on your own hardware to compare.
 
 ## Design notes
 
