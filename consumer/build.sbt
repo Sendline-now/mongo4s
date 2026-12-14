@@ -1,4 +1,4 @@
-lazy val mongo4sVersion = sys.env.getOrElse("MONGO4S_VERSION", "7.0.0")
+lazy val mongo4sVersion = sys.env.getOrElse("MONGO4S_VERSION", "7.1.0")
 
 name         := "mongo4s-consumer"
 scalaVersion := sys.env.getOrElse("CONSUMER_SCALA", "3.9.0")

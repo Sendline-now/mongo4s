@@ -115,7 +115,7 @@ jobs:
             ${{ runner.os }}-sbt-
 
       - name: Publish to a folder
-        run: sbt 'set every publishTo := Some(MavenCache("consumer", file("target/consumer-repository"))); publish'
+        run: sbt 'set every version := "0.0.0-consumer"; set every publishTo := Some(MavenCache("consumer", file("target/consumer-repository"))); publish'
 
       - name: Extract the Quick start app from the README
         working-directory: consumer
@@ -134,9 +134,12 @@ jobs:
 
       - name: Compile Quick start and run the consumer on Scala 3.9 and 3.10
         working-directory: consumer
+        env:
+          MONGO4S_VERSION: 0.0.0-consumer
+          MONGO4S_REPOSITORY: ../target/consumer-repository
         run: |
           for scala in 3.9.0 3.10.1; do
-            JAVA_HOME="$JAVA_HOME_17_X64" CONSUMER_SCALA="$scala" MONGO4S_REPOSITORY=../target/consumer-repository sbt "Test/compile; run"
+            JAVA_HOME="$JAVA_HOME_17_X64" CONSUMER_SCALA="$scala" sbt "Test/compile; run"
           done
 
   forward-compat:
