@@ -8,7 +8,9 @@ Notable changes per release. Breaking changes and how to migrate are in
 This file starts at `2.0.0`. `1.0.0` was released without one, and `1.1.0` was never published — its changes are
 part of `2.0.0` below.
 
-## Unreleased
+## 7.1.0
+
+Binary compatible with `7.0.0`, checked by MiMa.
 
 ### Added
 
@@ -17,6 +19,10 @@ part of `2.0.0` below.
 
 ### Changed
 
+- **On `zio`, an operation with a single answer costs what it does on the other runtimes.** `first`, `all`, `count`, a
+  write and a command each ran a whole `ZStream` behind the scenes, which added about 49 kB of garbage to every call
+  and made short ones up to 40% slower than on `cats`. They wait for the result directly now. Streams are unchanged, and
+  `bufferSize` no longer applies to `all` there.
 - `Filter.and` and `Filter.or` reuse a flat list of conditions when it needs no simplification.
 
 ### Fixed
