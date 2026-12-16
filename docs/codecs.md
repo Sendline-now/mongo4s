@@ -367,7 +367,8 @@ final case class Account(name: String, status: Status = Status.Active) derives W
 ## Writing a codec by hand
 
 A type that is not a case class, enum or sealed trait needs a codec written for it. `WireCodec[A]` is
-`WireEncoder[A] with WireDecoder[A]`, and both halves compose the way `BsonEncoder`/`BsonDecoder` do:
+`WireEncoder[A] with WireDecoder[A]`, and both halves compose the way `BsonEncoder`/`BsonDecoder` do: `contramap` on
+the encoder, `map` and `emap` on the decoder, and `imap` and `iemap` on the codec.
 
 ```scala
 import mongo4s.bson.direct.WireCodec
