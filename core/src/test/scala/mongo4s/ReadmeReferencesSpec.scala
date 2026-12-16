@@ -7,7 +7,7 @@ import org.scalatest.matchers.should.Matchers
 
 object ReadmeReferencesSpec:
 
-  /** The library objects whose members the README names, and the source that defines them. */
+  /** The library objects whose members the README and the guides name, and the source that defines them. */
   val known: Map[String, String] = Map(
     "Accumulator"              -> "core/src/main/scala/mongo4s/operations/Accumulator.scala",
     "BulkWriteOptions"         -> "core/src/main/scala/mongo4s/operations/BulkWriteOptions.scala",
@@ -63,10 +63,32 @@ object ReadmeReferencesSpec:
     "WindowFunction"           -> "core/src/main/scala/mongo4s/operations/Window.scala",
     "WireCodecConfig"          -> "bson/direct/src/main/scala/mongo4s/bson/direct/WireCodecConfig.scala",
     "WriteCommand"             -> "core/src/main/scala/mongo4s/operations/WriteCommand.scala",
+    "BsonTypeName"             -> "bson/core/src/main/scala/mongo4s/bson/BsonTypeName.scala",
+    "ClusteredIndex"           -> "core/src/main/scala/mongo4s/operations/CreateCollectionOptions.scala",
+    "CreateIndexesOptions"     -> "core/src/main/scala/mongo4s/operations/CreateIndexesOptions.scala",
+    "FakeLeases"               -> "testkit/src/main/scala/mongo4s/testkit/FakeLeases.scala",
+    "GraphLookupOptions"       -> "core/src/main/scala/mongo4s/operations/GraphLookupOptions.scala",
+    "Leases"                   -> "repositories/src/main/scala/mongo4s/repositories/Leases.scala",
+    "MongoLeases"              -> "repositories/src/main/scala/mongo4s/repositories/Leases.scala",
+    "MongoSession"             -> "core/src/main/scala/mongo4s/MongoSession.scala",
+    "MongoTls"                 -> "core/src/main/scala/mongo4s/MongoTls.scala",
+    "MongoWatchPositions"      -> "repositories/src/main/scala/mongo4s/repositories/WatchPositions.scala",
+    "Page"                     -> "repositories/src/main/scala/mongo4s/repositories/Page.scala",
+    "Repository"               -> "repositories/src/main/scala/mongo4s/repositories/Repository.scala",
+    "RsBridge"                 -> "core/src/main/scala/mongo4s/RsBridge.scala",
+    "SessionOptions"           -> "core/src/main/scala/mongo4s/operations/SessionOptions.scala",
+    "TextSearchOptions"        -> "core/src/main/scala/mongo4s/operations/TextSearchOptions.scala",
+    "TimeSeries"               -> "core/src/main/scala/mongo4s/operations/CreateCollectionOptions.scala",
+    "WatchPositions"           -> "repositories/src/main/scala/mongo4s/repositories/WatchPositions.scala",
+    "Window"                   -> "core/src/main/scala/mongo4s/operations/Window.scala",
   )
 
+  /** The README and every guide under `docs/`: the documents whose names are checked. */
+  val documents: List[Path] =
+    Path.of("README.md") :: Option(Path.of("docs").toFile.listFiles).toList.flatten.map(_.toPath).filter(_.toString.endsWith(".md")).sortBy(_.toString)
+
 final class ReadmeReferencesSpec extends AnyWordSpec, Matchers:
-  import ReadmeReferencesSpec.known
+  import ReadmeReferencesSpec.{documents, known}
 
   private val fence     = "```scala"
   private val reference = raw"\b([A-Z][A-Za-z0-9]*)\.([a-z][A-Za-z0-9]*)".r
@@ -102,36 +124,48 @@ final class ReadmeReferencesSpec extends AnyWordSpec, Matchers:
       if !available.contains(m.group(2))
     yield s"${m.group(1)}.${m.group(2)}").distinct
 
-  "every mongo4s name the README's Scala blocks mention" should {
+  private def undefinedIn(snippetsOf: String => List[String]): List[String] =
+    for
+      document <- documents
+      name     <- undefined(snippetsOf(Files.readString(document)))
+    yield s"$name in $document"
 
-    "exist in the code" in {
-      val markdown = Files.readString(Path.of("README.md"))
-      val blocks   = codeBlocks(markdown)
+  "the documents this check reads" should {
 
-      blocks should not be empty
+    "be the README and the guides" in {
+      withClue("docs/ holds no guide, which would leave what moved there unchecked — ") {
+        documents.map(_.toString.replace('\\', '/')) should contain allOf ("README.md", "docs/README.md", "docs/getting-started.md")
+      }
 
       withClue("a mapped source is missing, which would make this check pass on nothing — ") {
         known.values.filterNot(source => Files.exists(Path.of(source))) shouldBe empty
       }
+    }
+  }
 
-      val missing = undefined(blocks)
+  "every mongo4s name the documents' Scala blocks mention" should {
 
-      withClue(s"named in README but not defined in the source that owns it: ${missing.mkString(", ")} — ") {
+    "exist in the code" in {
+      documents.flatMap(document => codeBlocks(Files.readString(document))) should not be empty
+
+      val missing = undefinedIn(codeBlocks)
+
+      withClue(s"named in a Scala block but not defined in the source that owns it: ${missing.mkString(", ")} — ") {
         missing shouldBe empty
       }
     }
   }
 
-  "every mongo4s name the README's prose mentions" should {
+  "every mongo4s name the documents' prose mentions" should {
 
     "exist in the code too" in {
-      val prose = inlineCode.findAllMatchIn(Files.readString(Path.of("README.md"))).map(_.group(1)).toList
+      val prose = (markdown: String) => inlineCode.findAllMatchIn(markdown).map(_.group(1)).toList
 
-      prose should not be empty
+      documents.flatMap(document => prose(Files.readString(document))) should not be empty
 
-      val missing = undefined(prose)
+      val missing = undefinedIn(prose)
 
-      withClue(s"named in the README's prose but not defined in the source that owns it: ${missing.mkString(", ")} — ") {
+      withClue(s"named in the prose but not defined in the source that owns it: ${missing.mkString(", ")} — ") {
         missing shouldBe empty
       }
     }

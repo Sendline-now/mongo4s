@@ -70,7 +70,7 @@ object ReadmeSnippets:
     given PrimaryKey[Order, (userId: String, seq: Int)] =
       PrimaryKey.compound(o => (userId = o.userId, seq = o.seq), FieldNaming.snakeCase)
 
-  // --- Quick start ---
+  // --- README.md: Quick start ---
 
   def quickStart: IO[Unit] =
     MongoClientResource.fromConnectionString[IO]("mongodb://localhost:27017").use { client =>
@@ -78,10 +78,48 @@ object ReadmeSnippets:
         db         <- client.getDatabase("myapp")
         collection <- db.getDirectCollection[User]("users")
         users       = BaseMongoRepository(collection)
-        _          <- users.insertOne(User("1", "Alice", 30, Nil, None))
+        _          <- users.ensureKeyIndex
+        _          <- users.upsert(User("1", "Alice", 30, Nil, None))
         alice      <- users.findOne("1")
         adults     <- users.findByFilter(Field.of[User, Int](_.age).gte(18))
-      yield println(s"$alice, ${adults.size} adults")
+        _          <- IO.println((alice, adults))
+      yield ()
+    }
+
+  // --- README.md: A short tour ---
+
+  def tour(client: MongoClient[IO, S], collection: MongoCollection[IO, S, User], users: BaseMongoRepository[IO, S, User, String]): IO[Unit] =
+    val name = Field.of[User](_.name)
+    val age  = Field.of[User](_.age)
+
+    val adults   = age.gte(18) && name.regex("^A")
+    val birthday = age.inc(1)
+
+    val together = client.withTransaction {
+      for
+        _ <- users.insertOne(User("3", "Carol", 29, Nil, None))
+        _ <- users.updateOne("1", birthday)
+      yield ()
+    }
+
+    for
+      _ <- collection.updateMany(adults, birthday)
+      _ <- collection.find(adults).sort(Sort.asc(name)).limit(10).all
+      _ <- collection.find(adults).selectAs[(name: String, age: Int)].all
+      _ <- users.findOne("1")
+      _ <- users.insertIfAbsent(User("2", "Bob", 41, Nil, None))
+      _ <- users.updateOne("1", birthday)
+      _ <- users.findPage(100)
+      _ <- together
+      _ <- collection.watch().evalMap(event => IO.println((event.operationType, event.fullDocument))).compile.drain
+    yield ()
+  end tour
+
+  // --- docs/connecting.md: Building a client, Health checks ---
+
+  def usersOf(uri: String): IO[MongoCollection[IO, S, User]] =
+    MongoClientResource.fromConnectionString[IO](uri).use { client =>
+      client.getDatabase("myapp").flatMap(_.getDirectCollection[User]("users"))
     }
 
   def readiness(client: MongoClient[IO, S]): IO[Unit] =
@@ -92,7 +130,7 @@ object ReadmeSnippets:
   def startupCheck(client: MongoClient[IO, S]): IO[Unit] =
     client.pingOrRaise(5.seconds)
 
-  // --- Private certificate authority ---
+  // --- docs/connecting.md: A private certificate authority, Mutual TLS, TLS with settings of your own ---
 
   def privateCa(uri: String): IO[Boolean] =
     MongoClientResource.fromConnectionStringWithCa[IO](uri, caFile = Path.of("/etc/mongo-tls/ca.crt")).use(_.ping(5.seconds))
@@ -115,13 +153,13 @@ object ReadmeSnippets:
       .fromConnectionStringWithMutualTls[IO](uri, caFile = tls.resolve("ca.crt"), certificateFile = tls.resolve("tls.crt"), keyFile = tls.resolve("tls.key"))
       .use(_.ping(5.seconds))
 
-  // --- Field selectors ---
+  // --- docs/fields-and-filters.md: Field selectors ---
 
   val adults = Field.of[User, Int](_.age).gte(18)
   val named  = Field.of[User, String](_.name).equalTo("Alice") && adults
   val city   = Field.of[Order, String](_.address.city).equalTo("Berlin")
 
-  // --- Filters ---
+  // --- docs/fields-and-filters.md: Filter operators, Matching array elements ---
 
   val ageField   = Field.of[User, Int](_.age)
   val tagsField  = Field.of[User, List[String]](_.tags)
@@ -147,7 +185,7 @@ object ReadmeSnippets:
   val hasScore = scoreField.exists
   val isWhole  = ageField.hasType(BsonTypeName.Int) && ageField.mod(2, 0)
 
-  // --- Stored paths: map keys, array positions, _id ---
+  // --- docs/fields-and-filters.md: Stored names, Reaching into nested documents and arrays ---
 
   val totals                                   = Field.of[Order, Map[String, Int]](_.totals)
   val eur                                      = totals.at("EUR")
@@ -157,7 +195,7 @@ object ReadmeSnippets:
   val inParis                                  = Field.of[Order, Address](_.address).equalTo(Address("Paris", "75001"))
   val orderId                                  = Field.stored[Order, ObjectId]("_id")
 
-  // --- Updates ---
+  // --- docs/updates.md: Update operators, Combining updates, Pushing onto arrays ---
 
   val setAge   = Field.of[User, Int](_.age).set(31)
   val birthday = ageField.inc(1)
@@ -186,7 +224,12 @@ object ReadmeSnippets:
 
   val scoreDropped = Update.pipeline(Stage.unset(Field.of[User, Option[Long]](_.score)))
 
-  // --- Array elements ---
+  val renamedAndOlder = Update.combine(Field.of[User, String](_.name).set("bob"), birthday)
+
+  def renameAndAge(collection: MongoCollection[IO, S, User]): IO[UpdateResult] =
+    collection.updateOne(Field.of[User, String](_.id).equalTo("1"), renamedAndOlder)
+
+  // --- docs/updates.md: Updating array elements ---
 
   val quantity = Field.of[Item, Int](_.quantity)
 
@@ -210,7 +253,7 @@ object ReadmeSnippets:
   val anyNumber = ageField.hasAnyType(BsonTypeName.Int, BsonTypeName.Long)
   val synced    = Update.currentTimestamp(Field.stored[User, BsonTimestamp]("syncedAt"))
 
-  // --- Concerns ---
+  // --- docs/connecting.md: Read and write concerns, Timeouts ---
 
   def durableWrite(collection: MongoCollection[IO, S, User], user: User, other: User): IO[Unit] =
     val durable = collection.withWriteConcern(WriteConcern.MAJORITY)
@@ -219,7 +262,7 @@ object ReadmeSnippets:
   def boundedRead(collection: MongoCollection[IO, S, User], adults: Filter[User]): IO[List[User]] =
     collection.withTimeout(500.millis).find(adults).all
 
-  // --- Results ---
+  // --- docs/updates.md: Write results, Bulk writes ---
 
   def upsertedId(collection: MongoCollection[IO, S, User]): IO[Option[org.bson.BsonValue]] =
     collection.updateOne(named, setAge, UpdateOptions.upsert).map(r => if r.wasUpserted then r.upsertedId else None)
@@ -233,7 +276,7 @@ object ReadmeSnippets:
       )
     )
 
-  // --- Queries: options, first/all/stream ---
+  // --- docs/queries.md: Running a query, Options, distinct ---
 
   def tunedQuery(collection: MongoCollection[IO, S, User]): IO[List[User]] =
     collection
@@ -252,7 +295,7 @@ object ReadmeSnippets:
   def names(collection: MongoCollection[IO, S, User]): IO[List[String]] =
     collection.distinct(Field.of[User, String](_.name)).all
 
-  // --- Lenient decoding ---
+  // --- docs/queries.md: Reads that survive bad documents ---
 
   def readable(collection: MongoCollection[IO, S, User]): IO[List[User]] =
     collection.find().attempting.all.map(_.collect { case Right(user) => user })
@@ -260,7 +303,7 @@ object ReadmeSnippets:
   def reportBroken(collection: MongoCollection[IO, S, User]): S[DecodeResult[User]] =
     collection.find().attempting.stream
 
-  // --- Sessions and transactions ---
+  // --- docs/transactions.md ---
 
   def transactions(client: MongoClient[IO, S], users: BaseMongoRepository[IO, S, User, String]): IO[Unit] =
     client.withTransaction {
@@ -283,7 +326,7 @@ object ReadmeSnippets:
       SessionOptions.snapshot,
     )
 
-  // --- Aggregation ---
+  // --- docs/aggregation.md: Stages, Grouping and accumulators, Lookups, Bucketing, Filling gaps and windows ---
 
   val pipeline = Seq(
     Stage.matching(adults),
@@ -371,7 +414,7 @@ object ReadmeSnippets:
   def storedBuckets(measurements: MongoCollection[IO, S, BsonDocument]): IO[List[BsonDocument]] =
     measurements.aggregate[BsonDocument](Nil).commandOption("rawData", BsonBoolean(true)).all
 
-  // --- Indexes ---
+  // --- docs/indexes-and-collections.md: Indexes ---
 
   def indexes(collection: MongoCollection[IO, S, User]): IO[List[BsonDocument]] =
     for
@@ -392,7 +435,7 @@ object ReadmeSnippets:
       _      <- collection.dropIndexes
     yield listed
 
-  // --- Keyset paging ---
+  // --- docs/repositories.md: Reading, Writing, upsertKeeping, Keyset paging ---
 
   def handRolledNoMore(users: Repository[IO, S, User, String], fresh: List[User]): IO[Unit] =
     val ageOf = Field.of[User](_.age)
@@ -408,6 +451,34 @@ object ReadmeSnippets:
     yield ()
   end handRolledNoMore
 
+  val userKey: PrimaryKey[User, String] = PrimaryKey.of(_.id)
+
+  def readsAndWrites(users: Repository[IO, S, User, String], user: User): IO[Unit] =
+    for
+      _ <- users.exists("1")
+      _ <- users.findOne("1")
+      _ <- users.findMany(List("1", "2"))
+      _ <- users.getAll.compile.drain
+      _ <- users.findByField(nameField, "alice")
+      _ <- users.getByField(nameField, "alice").compile.drain
+      _ <- users.findByFilter(adults)
+      _ <- users.count(adults)
+      _ <- users.insertOne(user)
+      _ <- users.insertMany(List(user))
+      _ <- users.upsert(user)
+      _ <- users.upsertMany(List(user))
+      _ <- users.updateField("1", ageField, 31)
+      _ <- users.updateOne("1", birthday)
+      _ <- users.updateByField(ageField, 30, birthday)
+      _ <- users.updateByFilter(adults, birthday)
+      _ <- users.findOneAndUpdate("1", birthday)
+      _ <- users.deleteOne("1")
+      _ <- users.deleteMany(List("1", "2"))
+      _ <- users.deleteByField(ageField, 30)
+      _ <- users.deleteByFilter(adults)
+    yield ()
+  end readsAndWrites
+
   def walk(users: BaseMongoRepository[IO, S, User, String]): IO[List[User]] =
     def from(after: Option[String]): IO[List[User]] =
       users.findPage(100, after).flatMap { page =>
@@ -420,14 +491,14 @@ object ReadmeSnippets:
   def newestFirst(users: BaseMongoRepository[IO, S, User, String]): IO[List[User]] =
     users.findPage(20, descending = true).map(_.items)
 
-  // --- AST-free aggregation ---
+  // --- docs/aggregation.md: Decoding the output ---
 
   final case class ByAge(_id: Int, total: Int) derives WireCodec
 
   def byAge(collection: MongoCollection[IO, S, User]): IO[List[ByAge]] =
     collection.aggregateDirect[ByAge](Seq(Stage.groupBy(ageField)("total" -> Accumulator.count[User]))).all
 
-  // --- Partial reads ---
+  // --- docs/queries.md: Partial reads ---
 
   def summaries(collection: MongoCollection[IO, S, User]): IO[List[(name: String, age: Int)]] =
     collection.find(adults).sort(Sort.asc(Field.of[User, String](_.name))).selectAs[(name: String, age: Int)].all
@@ -435,7 +506,7 @@ object ReadmeSnippets:
   def summaryNames(collection: MongoCollection[IO, S, User]): IO[List[String]] =
     summaries(collection).map(_.map(_.name))
 
-  // --- Creating a collection ---
+  // --- docs/indexes-and-collections.md: Creating a collection, Views, Renaming a collection ---
 
   def createCollections(database: MongoDatabase[IO, S], jsonSchema: BsonDocument): IO[Unit] =
     for
@@ -465,7 +536,7 @@ object ReadmeSnippets:
 
   def archiveOver(collection: MongoCollection[IO, S, User]): IO[Unit] = collection.renameCollection("people_archive", dropTarget = true)
 
-  // --- Aggregation: a stage's own output is named raw ---
+  // --- docs/aggregation.md: How a pipeline is typed ---
 
   val buckets = Seq(
     Stage.groupBy(ageField)("count" -> Accumulator.count[User]),
@@ -475,7 +546,7 @@ object ReadmeSnippets:
   def rawShape(collection: MongoCollection[IO, S, User]): IO[Option[BsonDocument]] =
     collection.aggregate[BsonDocument](split).first
 
-  // --- Repositories: pagination and the key index ---
+  // --- docs/repositories.md: Paging, The key index ---
 
   def indexAndPage(users: BaseMongoRepository[IO, S, User, String]): IO[List[User]] =
     for
@@ -489,7 +560,7 @@ object ReadmeSnippets:
   def atomically(users: BaseMongoRepository[IO, S, User, String]): IO[Option[User]] =
     users.findOneAndUpdate("1", birthday)
 
-  // --- Repositories: conditional writes ---
+  // --- docs/repositories.md: Conditional writes ---
 
   final case class Account(id: String, name: String, version: Long) derives WireCodec
 
@@ -510,7 +581,7 @@ object ReadmeSnippets:
       Update.push(itemsField, item)
     )
 
-  // --- Counters ---
+  // --- docs/counters-and-leases.md: Counters ---
 
   def numbered(database: MongoDatabase[IO, S]): IO[Long] =
     for
@@ -522,7 +593,7 @@ object ReadmeSnippets:
       _        <- counters.reset("orders", 1000L)
     yield number
 
-  // --- Leases ---
+  // --- docs/counters-and-leases.md: Leases, Holding a lease around a job ---
 
   def nightlyDigest(database: MongoDatabase[IO, S], pod: String, send: Long => IO[Unit]): IO[Unit] =
     for
@@ -537,7 +608,7 @@ object ReadmeSnippets:
   def reportedDigest(leases: Leases[IO], pod: String, send: Long => IO[Unit], report: Throwable => IO[Unit]): IO[Option[Unit]] =
     leases.hold("nightly-digest", pod, 30.seconds, onReleaseFailure = error => report(error))(lease => send(lease.token))
 
-  // --- Following a change stream ---
+  // --- docs/change-streams.md: Following a change stream ---
 
   def followOrders(database: MongoDatabase[IO, S], orders: MongoCollection[IO, S, Order], mail: ChangeEvent[Order] => IO[Unit]): IO[Unit] =
     for
@@ -560,7 +631,7 @@ object ReadmeSnippets:
   def followAttempting(orders: MongoCollection[IO, S, Order], positions: WatchPositions[IO, S], mail: ChangeEvent[DecodeResult[Order]] => IO[Unit]): IO[Unit] =
     positions.follow("orders-mailer")(orders.watchAttempting(_))(mail)
 
-  // --- Tracing ---
+  // --- docs/connecting.md: Tracing ---
 
   def printingRegistry: ObservationRegistry =
     val registry = ObservationRegistry.create()
@@ -590,7 +661,7 @@ object ReadmeSnippets:
       .observabilitySettings(MicrometerObservabilitySettings.builder().observationRegistry(registry).build())
       .build()
 
-  // --- Change streams ---
+  // --- docs/change-streams.md: Options, Resuming, Filtering the stream, Events that do not decode ---
 
   def allEvents(collection: MongoCollection[IO, S, User]): S[ChangeEvent[User]] =
     collection.watch()
@@ -622,7 +693,7 @@ object ReadmeSnippets:
 
   def databaseWide(db: MongoDatabase[IO, S]): S[ChangeEvent[User]] = db.watchAs[User]()
 
-  // --- WithId, for entities that do not carry their own id ---
+  // --- docs/repositories.md: Entities without an id field ---
 
   final case class Note(text: String) derives WireCodec
 
@@ -638,7 +709,7 @@ object ReadmeSnippets:
       found <- notes.findOne(id)
     yield found
 
-  // --- Derivation config ---
+  // --- docs/codecs.md: Writing a codec by hand, Built-in types, Field naming, cats.data support, Sealed traits and enums ---
 
   enum Provider(val value: String):
     case Stripe extends Provider("stripe")
@@ -689,7 +760,7 @@ object ReadmeSnippets:
       final case class Circle(radius: Double) extends Shape derives WireCodec
       case object Unknown                     extends Shape
 
-  // --- Absent Option fields ---
+  // --- docs/codecs.md: Absent Option fields ---
 
   final case class Contact(name: String, email: Option[String]) derives WireCodec
 
@@ -700,7 +771,7 @@ object ReadmeSnippets:
 
     final case class LegacyContact(name: String, email: Option[String]) derives WireCodec
 
-  // --- Missing fields and case-class defaults ---
+  // --- docs/codecs.md: Missing fields and case-class defaults ---
 
   object defaultsFilled:
     given WireCodecConfig = WireCodecConfig.Default.withDecodeMissingAsDefault(true)
@@ -710,14 +781,14 @@ object ReadmeSnippets:
 
     final case class Account(name: String, status: Status = Status.Active) derives WireCodec
 
-  // --- Bridge configuration ---
+  // --- docs/runtimes.md: Bridge configuration ---
 
   object tuned:
     given RsBridgeConfig = RsBridgeConfig.default.withBufferSize(512).withTimeout(5.seconds).withStrictSingleResult
 
     def client: IO[MongoClient[IO, S]] = MongoClient.fromConnectionString[IO, S]("mongodb://localhost:27017")
 
-  // --- Update results as a decision ---
+  // --- docs/queries.md: Slicing an array, Text search, explain ---
 
   object slicing:
     final case class Post(title: String, comments: List[String])
@@ -741,6 +812,8 @@ object ReadmeSnippets:
   def measuredPlan(collection: MongoCollection[IO, S, User], adults: Filter[User]): IO[BsonDocument] =
     collection.find(adults).explain(ExplainVerbosity.EXECUTION_STATS)
 
+  // --- docs/errors.md ---
+
   def insertOrReplace(
       collection: MongoCollection[IO, S, User],
       user: User,
@@ -752,12 +825,14 @@ object ReadmeSnippets:
       case MongoError.WriteConflict(_) => retry
     }
 
+  // --- docs/updates.md: Write results ---
+
   def report(result: UpdateResult): String =
     if result.wasUpserted then s"inserted ${result.upsertedId}"
     else if result.wasApplied then s"matched ${result.matchedCount}, changed ${result.modifiedCount}"
     else "nothing matched"
 
-  // --- Write options ---
+  // --- docs/updates.md: Write options, Inserts, Bulk writes, Writing across collections at once ---
 
   def oldestRenamed(collection: MongoCollection[IO, S, User]): IO[UpdateResult] =
     collection.updateOne(Filter.all, Update.set(nameField, "oldest"), UpdateOptions.default.withSort(Sort.asc(ageField)))
@@ -782,12 +857,12 @@ object ReadmeSnippets:
       )
     )
 
-  // --- Tailable cursors ---
+  // --- docs/queries.md: Tailable cursors ---
 
   def tail(collection: MongoCollection[IO, S, User]): S[User] =
     collection.find().cursorType(com.mongodb.CursorType.TailableAwait).maxAwaitTime(1.second).stream
 
-  // --- Aggregation expressions ---
+  // --- docs/aggregation.md: Aggregation expressions, Computed fields ---
 
   final case class Line(price: Double, qty: Int, discount: Option[Double], createdAt: java.time.Instant, city: String) derives WireCodec
 
@@ -815,7 +890,7 @@ object ReadmeSnippets:
   val manyItems = itemsField.expr.filter(item => item.get(quantity) > Expr.lit(1))
   val itemSizes = itemsField.expr.map(item => item.get(quantity) * Expr.lit(2))
 
-  // --- Atlas Search ---
+  // --- docs/atlas-search.md ---
 
   final case class Movie(title: String, plot: String, year: Int, embedding: List[Double]) derives WireCodec
 
