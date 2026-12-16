@@ -2,6 +2,26 @@
 
 [← back to the README](README.md)
 
+What the artifacts promise, and what to change when you upgrade. The newest release is first: find the section that
+starts from the release you are on, then read it and every section above it.
+
+* [What the artifacts promise](#what-the-artifacts-promise)
+* [7.0.0 to 7.1.0](#upgrading-from-700-to-710)
+* [6.x to 7.0.0](#upgrading-from-6x-to-700)
+* [6.2.0 to 6.3.0](#upgrading-from-620-to-630)
+* [6.1.0 to 6.2.0](#upgrading-from-610-to-620)
+* [6.0.0 to 6.1.0](#upgrading-from-600-to-610)
+* [5.1.x to 6.0.0](#upgrading-from-51x-to-600), the move to `now.sendline`
+* [5.1.0 to 5.1.1](#upgrading-from-510-to-511)
+* [5.0.x to 5.1.0](#upgrading-from-50x-to-510)
+* [5.0.0 to 5.0.1](#upgrading-from-500-to-501)
+* [4.x to 5.0.0](#migrating-from-4x-to-500)
+* [4.0.x to 4.1.0](#upgrading-from-40x-to-410)
+* [3.x to 4.0.0](#migrating-from-3x-to-400)
+* [2.x to 3.0.0](#migrating-from-2x-to-300)
+* [1.x to 2.0.0](#migrating-from-1x-to-200)
+* [Scala versions](#scala-versions)
+
 ## What the artifacts promise
 
 * Binary compatibility within a major version is checked by [MiMa](https://github.com/lightbend/mima) on every
