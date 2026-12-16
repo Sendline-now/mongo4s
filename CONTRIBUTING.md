@@ -5,17 +5,34 @@ run its tests, and where to make changes for common kinds of contributions.
 
 ## Documentation
 
-`README.md` is checked two ways. `ReadmeSnippets.scala` under `examples/` re-types most of its Scala blocks so they
-compile, and `ReadmeReferencesSpec` reads the README itself and asserts that every `Object.member` it names is
-defined in the source that owns it.
+The documentation has three layers:
+
+| Where | What goes there |
+| --- | --- |
+| [README.md](README.md) | the landing page: what the library is, the quick start, a short tour, the module table and links. Keep it short |
+| [docs/](docs/README.md) | one guide per topic, with an index in `docs/README.md`. Every behaviour, limit, default and refusal a user can meet is documented here |
+| [DESIGN.md](DESIGN.md), [COMPATIBILITY.md](COMPATIBILITY.md), [BENCHMARKS.md](BENCHMARKS.md), [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md) | the reasons behind the API, the migration guides, the measurements, the gaps and the history |
+
+A new feature gets its reference text in the guide for its topic. It is mentioned in the README only if a first-time
+reader needs it. Each guide leads with what the reader wants to do and a working example, then lists the details, and
+links back to the README at the top.
+
+The README and the guides are checked two ways. `ReadmeSnippets.scala` under `examples/` re-types most of their Scala
+blocks so they compile, under a marker that names the document and the section. `ReadmeReferencesSpec` reads
+`README.md` and every `docs/*.md` and asserts that every `Object.member` they name is defined in the source that owns
+it.
 
 The second exists because the first is a copy: a snippet re-typed in `examples/` can be corrected there while the
-README keeps the old spelling, which is how a `geo2dsphere` that no code has ever had survived in the README next to
-a `geo2DSphere` that compiles. The reference check reads the README, so a rename in the code fails it.
+document keeps the old spelling, which is how a `geo2dsphere` that no code has ever had survived in the README next to
+a `geo2DSphere` that compiles. The reference check reads the documents, so a rename in the code fails it.
 
 It is a guard, not a compiler — it verifies names, not that a block would type-check. Adding a new AST object to the
-README means adding it to that spec's map; a mapped source that goes missing fails the check rather than silently
-skipping it.
+documentation means adding it to that spec's map; a mapped source that goes missing fails the check rather than
+silently skipping it.
+
+The `consumer` job in CI takes the second `scala` block under the heading `## Quick start` in `README.md` and compiles
+it against the published artifacts. Keep that block a complete application with `object Main extends IOApp`, and keep
+the sbt dependency as the first block there.
 
 ## Building
 
@@ -65,7 +82,7 @@ cancelled there.
 `consumer` is a separate build, outside this one: a small application that depends on the published artifacts the way
 a user does. It catches what the modules cannot see about themselves, such as a dependency missing from a POM or a
 warning that a macro leaves in the caller's code. CI publishes to a folder and runs it on JDK 17 with Scala 3.9 and 3.10,
-together with the Quick start taken from the README. The version there is one that exists nowhere else: sbt asks Maven
+together with the Quick start taken from `README.md`. The version there is one that exists nowhere else: sbt asks Maven
 Central first, so under the number of a release it would test that release instead of your change.
 
 ```bash
@@ -94,11 +111,12 @@ sbt "repositoriesTests/testOnly mongo4s.repositories.CodecRepositorySpec"
 | `bson/direct` | `WireCodec` — mongo4s's own AST-free codec, no third-party dependency |
 | `core` | `MongoClient`/`MongoDatabase`/`MongoCollection`, `Field`/`Filter`/`Update`/`PrimaryKey`/`WithId` — runtime- and codec-agnostic |
 | `runtime/cats`, `runtime/zio`, `runtime/kyo`, `runtime/rapid` | `given Effect[F]` + `given RsBridge[F, S]` per runtime |
-| `repositories` | `BaseMongoRepository`, `Repository`, `Page` |
-| `testkit` | `FakeMongoCollection` and `FakeRepository`, published so consumers can unit-test against them too |
+| `repositories` | `BaseMongoRepository`, `Repository`, `Page`, `Counters`, `Leases`, `WatchPositions` |
+| `testkit` | `FakeMongoCollection`, `FakeRepository` and the other in-memory doubles, published so consumers can unit-test against them too |
 | `repositories-tests` | cross-cutting tests that need more than one runtime or codec bridge in scope at once |
 | `it` | tests against a real MongoDB via [Testcontainers](https://testcontainers.com/) — needs Docker |
-| `examples` | runnable end-to-end examples, one per runtime/codec combination |
+| `examples` | runnable end-to-end examples, one per runtime/codec combination, and `ReadmeSnippets.scala` |
+| `docs` | the topic guides the README links to |
 | `consumer` | a build of its own that uses the published artifacts |
 | `benchmarks` | JMH benchmarks comparing runtimes, codecs, and mongo4s against `mongo4cats` |
 
@@ -114,19 +132,20 @@ write `import some.library.Encoder as ...` themselves.
 ## Adding a new runtime backend
 
 A runtime backend needs a `given Effect[F]` (`pure`/`delay`/`map`/`flatMap`/`raiseError`/
-`handleErrorWith`/`guaranteeCase` — those seven are the abstract members; everything else has a
+`handleErrorWith`/`guaranteeCase`/`race` — those eight are the abstract members; everything else has a
 default and may be overridden) and a `given RsBridge[F, S]` (`one`/`option`/`list`/`unit`/`stream`,
-bridging a `org.reactivestreams.Publisher[A]` into `F[A]`/`S[A]`) — see `runtime/cats` for the
-reference implementation.
+bridging a `org.reactivestreams.Publisher[A]` into `F[A]`/`S[A]`, and `foldChunks`, which reads a stream
+in chunks) — see `runtime/cats` for the reference implementation.
+[Runtimes](docs/runtimes.md#a-runtime-of-your-own) says what `race` and `foldChunks` have to guarantee.
 
 **Override `bracketCase` if the runtime has a real bracket primitive.** Its default is
 `flatMap(acquire)(a => guaranteeCase(use(a))(…))`, which registers the finalizer only *after*
 acquisition has already returned — a fiber cancelled in that window drops the resource. `cats` and
-`zio` override it with primitives that acquire uninterruptibly; `kyo` and `rapid` do not, because
-their own bracket helpers (`Sync.acquireReleaseWith`, and rapid's `guarantee`) are built the same
-`acquire.map(register)` way, so overriding would buy nothing. Check what the runtime actually offers
-before assuming the default is safe there. If the runtime can't derive a `Tag`-like witness for a fully generic type parameter
-(as with kyo), gate `stream` behind `mongo4s.Streamable[S, A]` rather than throwing — see
+`zio` override it with primitives that acquire uninterruptibly, and `kyo` installs its guard first and
+acquires in an uninterruptible fiber. `rapid` keeps the default, because its own `guarantee` is built the
+same `acquire.map(register)` way, so overriding would buy nothing. Check what the runtime actually offers
+before assuming the default is safe there. If the runtime can't derive a `Tag`-like witness for a fully generic
+type parameter (as with kyo), gate `stream` behind `mongo4s.Streamable[S, A]` rather than throwing — see
 `runtime/kyo/KyoBridgeInstance.scala` for how that constraint is satisfied and threaded through.
 
 ## Tests
@@ -150,9 +169,9 @@ Formatting is enforced by [scalafmt](https://scalameta.org/scalafmt/) (`.scalafm
 in CI. Run `sbt scalafmtAll` before opening a PR.
 
 The code carries no comments and no scaladoc. Make it type-safe and obvious instead; where the logic is subtle
-enough that it needs explaining, the explanation belongs in the docs — [README.md](README.md),
+enough that it needs explaining, the explanation belongs in the docs — the [guides](docs/README.md),
 [DESIGN.md](DESIGN.md) or [COMPATIBILITY.md](COMPATIBILITY.md) — not in a comment nobody reading the docs will
-find. `examples/` is the exception: its section markers are what tie the code to the README.
+find. `examples/` is the exception: its section markers are what tie the code to the README and the guides.
 
 The build turns on more warnings than the compiler does by default, because "the compiler is the test" only holds
 if it is asked. Beyond `-Wunused:all` and `-Wvalue-discard`: `-WunstableInlineAccessors` (the one that guards the
@@ -176,7 +195,8 @@ Three steps are easy to forget because nothing fails when they are missed:
   can be the same content in prose; the changelog is the version that stays with the source.
 
 The site at [oss.sendline.now/mongo4s](https://oss.sendline.now/mongo4s/) is built in its own repository from this
-README and the documents it links, so a change to the docs here is what the site picks up.
+README and the documents it links, so a change to the docs here is what the site picks up. The README links the guides
+under `docs/`. When a guide is added, renamed or removed, check the site build as well.
 
 `6.0.0` goes to Central twice, as two deployments. The first is the release itself under `now.sendline`
 (`publishSigned`). The second is a relocation under `org.mongo4s` (`publishRelocation`): it sets `relocated` for every

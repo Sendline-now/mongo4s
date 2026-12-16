@@ -2,9 +2,9 @@
 
 [← back to the README](README.md)
 
-Why `mongo4s` is shaped the way it is. The README says what the API does; this says what was chosen, what was
-rejected, and what it cost. Several of these decisions look arbitrary until you know the failure they were a
-response to, so the failures are here too.
+Why `mongo4s` is shaped the way it is. The README and the [guides](docs/README.md) say what the API does; this says
+what was chosen, what was rejected, and what it cost. Several of these decisions look arbitrary until you know the
+failure they were a response to, so the failures are here too.
 
 * [Principles](#principles)
 * [The shape: mirror the driver](#the-shape-mirror-the-driver)
@@ -34,12 +34,17 @@ response to, so the failures are here too.
 * [A tailable cursor is a live stream](#a-tailable-cursor-is-a-live-stream)
 * [Insert-if-absent writes only on insert](#insert-if-absent-writes-only-on-insert)
 * [A counter is a document](#a-counter-is-a-document)
+* [A lease is a document with a fencing token](#a-lease-is-a-document-with-a-fencing-token)
+* [Equality is spelled with `$eq` when the value could be a condition](#equality-is-spelled-with-eq-when-the-value-could-be-a-condition)
 * [A held lease is measured on the holder's clock](#a-held-lease-is-measured-on-the-holders-clock)
 * [A position is saved before the first event](#a-position-is-saved-before-the-first-event)
+* [A stream is written in chunks through one bridge method](#a-stream-is-written-in-chunks-through-one-bridge-method)
+* [Client keys are read without a PEM library](#client-keys-are-read-without-a-pem-library)
 * [A default stands in for the database only when asked](#a-default-stands-in-for-the-database-only-when-asked)
 * [The fake builds an upserted document the way the server does](#the-fake-builds-an-upserted-document-the-way-the-server-does)
 * [The build fails on a warning](#the-build-fails-on-a-warning)
 * [The integration tests compile on the next Scala](#the-integration-tests-compile-on-the-next-scala)
+* [A new organization is a major version](#a-new-organization-is-a-major-version)
 * [Evolving the API](#evolving-the-api)
 * [Deliberately not done](#deliberately-not-done)
 
@@ -87,12 +92,14 @@ trait Effect[F[*]]:
   def raiseError[A](error: Throwable): F[A]
   def handleErrorWith[A](fa: F[A])(f: Throwable => F[A]): F[A]
   def guaranteeCase[A](fa: F[A])(finalizer: ExitCase => F[Unit]): F[A]
-  // suspend, unit, void, attempt, guarantee, onError, bracket, bracketCase, monotonic — derived, all overridable
+  def race[A, B](first: F[A], second: F[B]): F[Either[A, B]]
+  // suspend, unit, void, attempt, guarantee, onError, bracket, bracketCase, monotonic, sleep — derived, all overridable
 ```
 
-Seven abstract members. That number is a deliberate ceiling: everything derivable is derived with a default so that
-supporting a new effect system is an afternoon, not a project, and so that adding capability later does not break
-implementors.
+Eight abstract members: seven until `7.0.0`, which added `race` for
+[one use](#a-held-lease-is-measured-on-the-holders-clock). That number is a deliberate ceiling: everything derivable
+is derived with a default so that supporting a new effect system is an afternoon, not a project, and so that adding
+capability later does not break implementors.
 
 **`guaranteeCase` is the load-bearing one.** It is the only member that could not be dropped without losing
 something real. It sees `ExitCase.Succeeded | Errored | Canceled`, and the `Canceled` case is why an interrupted
@@ -114,6 +121,7 @@ trait RsBridge[F[*], S[*]]:
   def unit[A](publisher: => Publisher[A]): F[Unit]
   def stream[A](publisher: => Publisher[A])(using Streamable[S, A]): S[A]
   def liveStream[A](publisher: => Publisher[A])(using Streamable[S, A]): S[A] = stream(publisher)
+  // foldChunks reads a stream of S in chunks — see "A stream is written in chunks through one bridge method"
 ```
 
 **Every `Publisher` is taken by name.** This is not a style choice. The driver opens a cursor when a publisher is
@@ -190,9 +198,10 @@ section exists to prevent. Both carry it now, and a law spec checks that the nam
 it writes, for products, sums and mapped codecs alike.
 
 The one naming is per collection, applied to every derived segment of a path. A nested type derived under a
-different `WireCodecConfig` writes its own spelling and is queried through the root's, which is why the README says
-to derive an entity and what it contains under one config. Following the codec tree segment by segment would fix it
-at the cost of making every path render depend on a codec, and no one has needed mixed naming inside one document.
+different `WireCodecConfig` writes its own spelling and is queried through the root's, which is why the
+[codec guide](docs/codecs.md#field-naming) says to derive an entity and what it contains under one config. Following
+the codec tree segment by segment would fix it at the cost of making every path render depend on a codec, and no one
+has needed mixed naming inside one document.
 
 ## Nothing derives without being asked
 
@@ -953,7 +962,8 @@ than use `FakeRepository`: it was `final`, so it could not take a service's own 
 `BsonDocumentCodec` where they had a `WireCodec`. It is `open` now and builds from a `WireCodec` with that codec's
 naming. What it still does not do is transactions: every method takes a `session` and ignores it, so a
 `withTransaction` body over the fake commits as it goes. Simulating abort would mean a second, transactional copy of
-the store for a case that needs a replica set to mean anything, so the README says so instead.
+the store for a case that needs a replica set to mean anything, so the
+[testing guide](docs/testing.md#sessions-and-transactions) says so instead.
 
 **Comparison was the fake's widest gap, and it was a refusal pretending to be a rule.** The fake compared two values
 only when they had the same type and threw `cannot compare` otherwise — so a range filter, a sort, `$min`/`$max` or a
