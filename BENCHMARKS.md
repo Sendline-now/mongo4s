@@ -7,7 +7,7 @@ runtime is the fastest. Every number here is the time or the memory of **one ope
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="benchmarks/charts/clients-dark.svg">
-  <img src="benchmarks/charts/clients-light.svg" width="640" alt="Reading 1,000 orders on cats-effect: mongo4s takes 3.1 ms and 7.2 MB, mongo4cats 8.9 to 9.7 ms and 35 to 47 MB, the plain Java driver 2.9 ms and 5.6 MB">
+  <img src="benchmarks/charts/clients-light.svg" width="480" alt="Reading 1,000 orders on cats-effect: mongo4s takes 3.1 ms and 7.2 MB, mongo4cats 8.9 to 9.7 ms and 35 to 47 MB, the plain Java driver 2.9 ms and 5.6 MB">
 </picture>
 
 * **Reading 1,000 documents takes 3.1 ms with `mongo4s` and 8.9–9.7 ms with mongo4cats.** The Java driver on its
@@ -106,7 +106,7 @@ A codec turns the bytes of a document into your class and back. There is no serv
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="benchmarks/charts/codecs-dark.svg">
-  <img src="benchmarks/charts/codecs-light.svg" width="640" alt="Reading and writing one order: WireCodec takes 2.10 and 1.98 µs, the circe codec of mongo4cats 6.55 and 5.88 µs">
+  <img src="benchmarks/charts/codecs-light.svg" width="480" alt="Reading and writing one order: WireCodec takes 2.10 and 1.98 µs, the circe codec of mongo4cats 6.55 and 5.88 µs">
 </picture>
 
 The same order, twelve fields and ten items:
