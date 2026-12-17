@@ -363,7 +363,7 @@ lazy val benchmarks = project
       Dependencies.Benchmarks.mongo4catsCirce,
       Dependencies.Benchmarks.mongo4catsZio,
       Dependencies.Benchmarks.mongo4catsZioJson,
-      Dependencies.Benchmarks.circeGeneric,
+      Dependencies.Benchmarks.circeCore,
       Dependencies.Benchmarks.zioSchema,
       Dependencies.Benchmarks.zioSchemaDerivation,
       Dependencies.Benchmarks.zioSchemaBson,

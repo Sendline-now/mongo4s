@@ -11,8 +11,6 @@ import mongo4s.bson.direct.WireCodec
 import mongo4s.bson.BsonDocumentCodec
 import mongo4s.benchmarks.CodecBenchmark.{Address, Person}
 
-import io.circe.generic.auto.given
-
 object WireFreeCodecBenchmark:
 
   private def medeiaCodec: BsonDocumentCodec[Person] =

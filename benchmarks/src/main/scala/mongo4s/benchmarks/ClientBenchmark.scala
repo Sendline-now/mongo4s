@@ -33,7 +33,6 @@ import mongo4s.{Field, MongoClient, Streamable}
 import scala.concurrent.duration.given
 import scala.jdk.CollectionConverters.given
 import cats.effect.unsafe.implicits.given
-import io.circe.generic.auto.given
 import mongo4s.zio.ZioInstances.given
 import mongo4s.kyo.KyoInstances.given
 import mongo4s.cats.CatsInstances.given

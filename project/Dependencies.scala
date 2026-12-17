@@ -40,7 +40,7 @@ object Dependencies {
     val mongo4catsCirce     = "io.github.kirill5k" %% "mongo4cats-circe"      % Versions.mongo4cats
     val mongo4catsZio       = "io.github.kirill5k" %% "mongo4cats-zio"        % Versions.mongo4cats
     val mongo4catsZioJson   = "io.github.kirill5k" %% "mongo4cats-zio-json"   % Versions.mongo4cats
-    val circeGeneric        = "io.circe"           %% "circe-generic"         % Versions.circe
+    val circeCore           = "io.circe"           %% "circe-core"            % Versions.circe
     val zioSchema           = "dev.zio"            %% "zio-schema"            % Versions.zioSchema
     val zioSchemaDerivation = "dev.zio"            %% "zio-schema-derivation" % Versions.zioSchema
     val zioSchemaBson       = "dev.zio"            %% "zio-schema-bson"       % Versions.zioSchema

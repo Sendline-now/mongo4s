@@ -5,6 +5,7 @@ import java.util.concurrent.TimeUnit
 import org.openjdk.jmh.annotations.*
 
 import zio.json.JsonCodec
+import io.circe.Codec as CirceCodec
 import org.bson.BsonDocument
 
 import mongo4s.bson.BsonDocumentCodec
@@ -12,11 +13,9 @@ import mongo4s.bson.medeia.MedeiaDocumentCodec
 import mongo4s.bson.direct.{DocumentCodecBridge, WireCodec}
 import mongo4s.bson.calypso.{CalypsoDecoder, CalypsoEncoder}
 
-import io.circe.generic.auto.given
-
 object CodecBenchmark:
 
-  final case class Address(city: String, zip: String) derives MedeiaDocumentCodec, JsonCodec, WireCodec
+  final case class Address(city: String, zip: String) derives MedeiaDocumentCodec, JsonCodec, CirceCodec.AsObject, WireCodec
   final case class Person(
       id: String,
       name: String,
@@ -25,7 +24,7 @@ object CodecBenchmark:
       active: Boolean,
       tags: List[String],
       address: Address,
-  ) derives MedeiaDocumentCodec, JsonCodec, WireCodec
+  ) derives MedeiaDocumentCodec, JsonCodec, CirceCodec.AsObject, WireCodec
 
   given CalypsoEncoder[Address] = CalypsoEncoder.forProduct2("city", "zip")(a => (a.city, a.zip))
   given CalypsoDecoder[Address] = CalypsoDecoder.forProduct2("city", "zip")((city, zip) => Address(city, zip))
