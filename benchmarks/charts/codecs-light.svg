@@ -1,50 +1,50 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 532" width="640" height="532" role="img" font-family="'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 508" width="480" height="508" role="img" font-family="'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif">
 <title>Encoding and decoding one order</title>
 <desc>Time per order for seven codecs. Shorter bars are better.</desc>
 <text x="0" y="26" font-size="15" font-weight="600" fill="#11151a">BSON bytes to a case class</text>
-<text x="200" y="54" text-anchor="end" font-size="15" fill="#11151a">Hand-written code</text>
-<path d="M212 40h84.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#8a96a3"/>
-<text x="308.3" y="54" font-size="15" fill="#11151a">2.01 µs</text>
-<text x="200" y="86" text-anchor="end" font-size="15" font-weight="600" fill="#11151a">mongo4s WireCodec</text>
-<path d="M212 72h88.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#367148"/>
-<text x="312.3" y="86" font-size="15" font-weight="600" fill="#11151a">2.10 µs</text>
-<text x="200" y="118" text-anchor="end" font-size="15" fill="#11151a">calypso</text>
-<path d="M212 104h152.5a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#8a96a3"/>
-<text x="376.5" y="118" font-size="15" fill="#11151a">3.55 µs</text>
-<text x="200" y="150" text-anchor="end" font-size="15" fill="#11151a">medeia</text>
-<path d="M212 136h151.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#8a96a3"/>
-<text x="375.0" y="150" font-size="15" fill="#11151a">3.52 µs</text>
-<text x="200" y="182" text-anchor="end" font-size="15" fill="#11151a">zio-bson</text>
-<path d="M212 168h142.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#8a96a3"/>
-<text x="366.6" y="182" font-size="15" fill="#11151a">3.33 µs</text>
-<text x="200" y="214" text-anchor="end" font-size="15" fill="#11151a">mongo4cats + zio-json</text>
-<path d="M212 200h346.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#8a96a3"/>
-<text x="570.0" y="214" font-size="15" fill="#11151a">7.95 µs</text>
-<text x="200" y="246" text-anchor="end" font-size="15" fill="#11151a">mongo4cats + circe</text>
-<path d="M212 232h284.5a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#8a96a3"/>
-<text x="508.5" y="246" font-size="15" fill="#11151a">6.55 µs</text>
-<path d="M212 36V254" stroke="#aab4bf"/>
-<text x="0" y="296" font-size="15" font-weight="600" fill="#11151a">A case class to BSON bytes</text>
-<text x="200" y="324" text-anchor="end" font-size="15" fill="#11151a">Hand-written code</text>
-<path d="M212 310h84.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#8a96a3"/>
-<text x="308.0" y="324" font-size="15" fill="#11151a">1.68 µs</text>
-<text x="200" y="356" text-anchor="end" font-size="15" font-weight="600" fill="#11151a">mongo4s WireCodec</text>
-<path d="M212 342h99.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#367148"/>
-<text x="323.4" y="356" font-size="15" font-weight="600" fill="#11151a">1.98 µs</text>
-<text x="200" y="388" text-anchor="end" font-size="15" fill="#11151a">calypso</text>
-<path d="M212 374h150.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#8a96a3"/>
-<text x="374.0" y="388" font-size="15" fill="#11151a">2.95 µs</text>
-<text x="200" y="420" text-anchor="end" font-size="15" fill="#11151a">medeia</text>
-<path d="M212 406h219.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#8a96a3"/>
-<text x="443.1" y="420" font-size="15" fill="#11151a">4.27 µs</text>
-<text x="200" y="452" text-anchor="end" font-size="15" fill="#11151a">zio-bson</text>
-<path d="M212 438h251.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#8a96a3"/>
-<text x="475.7" y="452" font-size="15" fill="#11151a">4.89 µs</text>
-<text x="200" y="484" text-anchor="end" font-size="15" fill="#11151a">mongo4cats + zio-json</text>
-<path d="M212 470h346.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#8a96a3"/>
-<text x="570.0" y="484" font-size="15" fill="#11151a">6.70 µs</text>
-<text x="200" y="516" text-anchor="end" font-size="15" fill="#11151a">mongo4cats + circe</text>
-<path d="M212 502h303.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#8a96a3"/>
-<text x="527.6" y="516" font-size="15" fill="#11151a">5.88 µs</text>
-<path d="M212 306V524" stroke="#aab4bf"/>
+<text x="164" y="54" text-anchor="end" font-size="15" fill="#11151a">Hand-written code</text>
+<path d="M176 40h54.5a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H176z" fill="#8a96a3"/>
+<text x="242.5" y="54" font-size="15" fill="#11151a">2.01 µs</text>
+<text x="164" y="84" text-anchor="end" font-size="15" font-weight="600" fill="#11151a">mongo4s WireCodec</text>
+<path d="M176 70h57.2a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H176z" fill="#367148"/>
+<text x="245.2" y="84" font-size="15" font-weight="600" fill="#11151a">2.10 µs</text>
+<text x="164" y="114" text-anchor="end" font-size="15" fill="#11151a">calypso</text>
+<path d="M176 100h99.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H176z" fill="#8a96a3"/>
+<text x="287.8" y="114" font-size="15" fill="#11151a">3.55 µs</text>
+<text x="164" y="144" text-anchor="end" font-size="15" fill="#11151a">medeia</text>
+<path d="M176 130h98.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H176z" fill="#8a96a3"/>
+<text x="286.8" y="144" font-size="15" fill="#11151a">3.52 µs</text>
+<text x="164" y="174" text-anchor="end" font-size="15" fill="#11151a">zio-bson</text>
+<path d="M176 160h93.2a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H176z" fill="#8a96a3"/>
+<text x="281.2" y="174" font-size="15" fill="#11151a">3.33 µs</text>
+<text x="164" y="204" text-anchor="end" font-size="15" fill="#11151a">mongo4cats + zio-json</text>
+<path d="M176 190h228.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H176z" fill="#8a96a3"/>
+<text x="416.0" y="204" font-size="15" fill="#11151a">7.95 µs</text>
+<text x="164" y="234" text-anchor="end" font-size="15" fill="#11151a">mongo4cats + circe</text>
+<path d="M176 220h187.2a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H176z" fill="#8a96a3"/>
+<text x="375.2" y="234" font-size="15" fill="#11151a">6.55 µs</text>
+<path d="M176 36V242" stroke="#aab4bf"/>
+<text x="0" y="284" font-size="15" font-weight="600" fill="#11151a">A case class to BSON bytes</text>
+<text x="164" y="312" text-anchor="end" font-size="15" fill="#11151a">Hand-written code</text>
+<path d="M176 298h54.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H176z" fill="#8a96a3"/>
+<text x="242.3" y="312" font-size="15" fill="#11151a">1.68 µs</text>
+<text x="164" y="342" text-anchor="end" font-size="15" font-weight="600" fill="#11151a">mongo4s WireCodec</text>
+<path d="M176 328h64.5a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H176z" fill="#367148"/>
+<text x="252.5" y="342" font-size="15" font-weight="600" fill="#11151a">1.98 µs</text>
+<text x="164" y="372" text-anchor="end" font-size="15" fill="#11151a">calypso</text>
+<path d="M176 358h98.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H176z" fill="#8a96a3"/>
+<text x="286.1" y="372" font-size="15" fill="#11151a">2.95 µs</text>
+<text x="164" y="402" text-anchor="end" font-size="15" fill="#11151a">medeia</text>
+<path d="M176 388h143.9a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H176z" fill="#8a96a3"/>
+<text x="331.9" y="402" font-size="15" fill="#11151a">4.27 µs</text>
+<text x="164" y="432" text-anchor="end" font-size="15" fill="#11151a">zio-bson</text>
+<path d="M176 418h165.5a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H176z" fill="#8a96a3"/>
+<text x="353.5" y="432" font-size="15" fill="#11151a">4.89 µs</text>
+<text x="164" y="462" text-anchor="end" font-size="15" fill="#11151a">mongo4cats + zio-json</text>
+<path d="M176 448h228.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H176z" fill="#8a96a3"/>
+<text x="416.0" y="462" font-size="15" fill="#11151a">6.70 µs</text>
+<text x="164" y="492" text-anchor="end" font-size="15" fill="#11151a">mongo4cats + circe</text>
+<path d="M176 478h199.9a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H176z" fill="#8a96a3"/>
+<text x="387.9" y="492" font-size="15" fill="#11151a">5.88 µs</text>
+<path d="M176 294V500" stroke="#aab4bf"/>
 </svg>

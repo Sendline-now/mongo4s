@@ -62,7 +62,7 @@ def table(corner, columns, rows):
 
 
 def chart(name, title, description, panels):
-    width, left, right, bar, step = 640, 212, 78, 18, 32
+    width, left, right, bar, step = 480, 176, 72, 18, 30
     for scheme, ink in SCHEMES.items():
         y, body = 26, []
         for heading, rows, shown in panels:
