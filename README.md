@@ -284,14 +284,18 @@ not covered yet is in **[ROADMAP.md](ROADMAP.md)**.
 
 ## Benchmarks
 
-The [ten JMH suites](BENCHMARKS.md) separate codec work from calls to MongoDB. On the seven-field
-[BSON byte benchmark](BENCHMARKS.md#bson-bytes), `WireCodec` delivered **3.3–3.5×** the encode and decode
-throughput of the circe and zio-json codecs in mongo4cats 0.8.0.
+Reading 1,000 orders from MongoDB on cats-effect, time and memory for one read, lower is better:
 
-On cats-effect, [streaming 100 people into a list](BENCHMARKS.md#reading-100-people) completed **2,853**
-queries/s with a direct collection, **2,683** with medeia and **1,681** with mongo4cats + circe.
-These are single-client measurements on Linux under WSL 2 with MongoDB 8.2.12 on loopback. Median client
-`ping` was 131 µs. [Run the suites](BENCHMARKS.md#reproducing-the-run) on your own hardware to compare.
+| | Time | Memory |
+| --- | ---: | ---: |
+| Plain Java driver, a codec written by hand | 2.9 ms | 5.6 MB |
+| **`mongo4s`** | **3.1 ms** | **7.2 MB** |
+| mongo4cats + circe | 8.9 ms | 46.9 MB |
+| mongo4cats + zio-json | 9.7 ms | 34.7 MB |
+
+On a single document the clients are close, because most of the time is the round trip to the server.
+[BENCHMARKS.md](BENCHMARKS.md) has the other operations, ZIO, [seven codecs](BENCHMARKS.md#codecs) side by side, the
+[four runtimes](BENCHMARKS.md#choosing-a-runtime), and how to run it yourself.
 
 ## Design notes
 

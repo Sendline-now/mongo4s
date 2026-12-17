@@ -46,7 +46,7 @@ first; the rest can be read in any order.
 * [CHANGELOG.md](../CHANGELOG.md): what changed in each release.
 * [COMPATIBILITY.md](../COMPATIBILITY.md): the compatibility policy and a migration guide for every release.
 * [DESIGN.md](../DESIGN.md): why the API has the shape it has.
-* [BENCHMARKS.md](../BENCHMARKS.md): the JMH suites and their results.
+* [BENCHMARKS.md](../BENCHMARKS.md): `mongo4s` against mongo4cats, its codecs against the others, and the runtimes.
 * [ROADMAP.md](../ROADMAP.md): what is not covered yet.
 * [examples/](../examples/src/main/scala/mongo4s/examples): runnable applications, and
   [`ReadmeSnippets.scala`](../examples/src/main/scala/mongo4s/examples/ReadmeSnippets.scala), which compiles most of

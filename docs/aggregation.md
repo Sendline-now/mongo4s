@@ -392,8 +392,8 @@ collection.aggregateDirect[ByAge](Seq(Stage.groupBy(ageField)("total" -> Accumul
   codec. The method is about the codec you have, not about which constructor you used.
 
 For pipelines that return many documents, `aggregateDirect` can save substantial decoding work. In the
-[cursor benchmark](../BENCHMARKS.md#aggregation-through-a-cursor--real-mongodb), it handled **1.46×** as many queries
-per second as the bridged path at 10,000 documents per query. At ten documents the rates overlapped.
+[benchmarks](../BENCHMARKS.md#read-large-results-directly), reading 10,000 documents took **10.4 ms** and 15.2 ms through
+the bridge, with less than half of the garbage. At ten documents the difference was within the noise.
 
 ## Pipelines on a database
 

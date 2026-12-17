@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 340" width="640" height="340" role="img" font-family="'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>Reading 1,000 orders from MongoDB on cats-effect</title>
+<desc>Time and memory for the plain Java driver, mongo4s and mongo4cats. Shorter bars are better.</desc>
+<text x="0" y="26" font-size="15" font-weight="600" fill="#f1f3f5">Time to read 1,000 orders</text>
+<text x="200" y="54" text-anchor="end" font-size="15" fill="#f1f3f5">Plain Java driver</text>
+<path d="M212 40h99.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#667382"/>
+<text x="323.0" y="54" font-size="15" fill="#f1f3f5">2.86 ms</text>
+<text x="200" y="86" text-anchor="end" font-size="15" font-weight="600" fill="#f1f3f5">mongo4s</text>
+<path d="M212 72h107.9a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#5bbf7a"/>
+<text x="331.9" y="86" font-size="15" font-weight="600" fill="#f1f3f5">3.11 ms</text>
+<text x="200" y="118" text-anchor="end" font-size="15" fill="#f1f3f5">mongo4cats + zio-json</text>
+<path d="M212 104h346.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#667382"/>
+<text x="570.0" y="118" font-size="15" fill="#f1f3f5">9.73 ms</text>
+<text x="200" y="150" text-anchor="end" font-size="15" fill="#f1f3f5">mongo4cats + circe</text>
+<path d="M212 136h315.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#667382"/>
+<text x="539.8" y="150" font-size="15" fill="#f1f3f5">8.89 ms</text>
+<path d="M212 36V158" stroke="#3f4a57"/>
+<text x="0" y="200" font-size="15" font-weight="600" fill="#f1f3f5">Memory allocated on the way</text>
+<text x="200" y="228" text-anchor="end" font-size="15" fill="#f1f3f5">Plain Java driver</text>
+<path d="M212 214h37.9a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#667382"/>
+<text x="261.9" y="228" font-size="15" fill="#f1f3f5">5.61 MB</text>
+<text x="200" y="260" text-anchor="end" font-size="15" font-weight="600" fill="#f1f3f5">mongo4s</text>
+<path d="M212 246h49.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#5bbf7a"/>
+<text x="273.8" y="260" font-size="15" font-weight="600" fill="#f1f3f5">7.21 MB</text>
+<text x="200" y="292" text-anchor="end" font-size="15" fill="#f1f3f5">mongo4cats + zio-json</text>
+<path d="M212 278h254.9a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#667382"/>
+<text x="478.9" y="292" font-size="15" fill="#f1f3f5">34.7 MB</text>
+<text x="200" y="324" text-anchor="end" font-size="15" fill="#f1f3f5">mongo4cats + circe</text>
+<path d="M212 310h346.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H212z" fill="#667382"/>
+<text x="570.0" y="324" font-size="15" fill="#f1f3f5">46.9 MB</text>
+<path d="M212 210V332" stroke="#3f4a57"/>
+</svg>

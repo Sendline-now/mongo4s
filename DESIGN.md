@@ -261,7 +261,7 @@ document and reads fields by position. Moving the same lookup into a local slowe
 earlier experiment, so that part stayed unchanged.
 
 **Measuring a wider entity.** The codec benchmarks had a seven-field entity.
-[WideEntityBenchmark](BENCHMARKS.md#a-consumer-shaped-entity--wide-optional-nested) adds optional fields,
+[WideEntityBenchmark](BENCHMARKS.md#read-large-results-directly) adds optional fields,
 a sum and an enum-keyed map of twenty-six-field scores. The audit blamed the
 `Some` that `indexOf.get` returns for part of decode's garbage. Removing it made no measurable difference to
 allocations. What did show was a copy nobody had named — `Tuple.fromArray` copying each product's
@@ -343,9 +343,9 @@ asterisk. `aggregateDirect[B]` takes a `WireCodec[B]` instead and registers it t
 registers the entity's, so the output is read straight off the wire. It carries the strictness with it — the output
 type's fields all have to be present, the same rule a stored entity is read under.
 
-In the [cursor benchmark](BENCHMARKS.md#aggregation-through-a-cursor--real-mongodb), `aggregateDirect` reduced
-JVM allocation from 28.4 MB to 12.3 MB per 10,000-document query and increased throughput by 46%. With ten
-documents the throughput intervals overlapped. That small-result case is one reason to keep `aggregate` available.
+In the [benchmarks](BENCHMARKS.md#read-large-results-directly), `aggregateDirect` reduced the time of a
+10,000-document query from 15.2 ms to 10.4 ms and its JVM allocation from 27.2 MB to 11.7 MB. With ten
+documents the times overlapped. That small-result case is one reason to keep `aggregate` available.
 
 `distinct` is left alone deliberately: it reads one `BsonValue` per result rather than a document, so there is no
 intermediate tree to skip and nothing to win.
@@ -1291,8 +1291,7 @@ expressions, which the fake does not. Each is refused by name. `$fill`, which on
 simulated — including the explicit `null` the server writes where there is nothing to fill from.
 
 **Batching rapid's demand.** rapid requests another document each time it consumes one. fs2 requests a chunk
-at a time. The [100-document stream benchmark](BENCHMARKS.md#reading-100-people) includes the driver, decoding
-and collection into a list. It gives us a way to check for regressions across runtimes. To isolate the cost
+at a time. The [1,000-document stream benchmark](BENCHMARKS.md#choosing-a-runtime) includes the driver and decoding. It gives us a way to check for regressions across runtimes. To isolate the cost
 of demand, we would need to compare both strategies within rapid itself.
 
 **Copying every `BsonDocument` the API accepts.** `Filter.Raw`, `Stage.Raw`, hints and resume tokens are taken as
@@ -1304,6 +1303,6 @@ handing it over. `Update.Raw` is the exception, cloned because rendering used to
 carrying exactly n events it blocks forever. Not fixable from here.
 
 **A circe bridge.** Routing a model through circe adds intermediate JSON and BSON representations. In the
-[byte benchmark](BENCHMARKS.md#bson-bytes), the mongo4cats circe decoder allocated 8,040 bytes per person
-and `WireCodec` allocated 1,195. This measures the full codec paths, including their adapters. A model that
+[codec benchmarks](BENCHMARKS.md#codecs), the mongo4cats circe decoder allocated 7.85 KB per person
+and `WireCodec` allocated 1.16 KB. This measures the full codec paths, including their adapters. A model that
 already uses circe can derive a separate BSON codec with `bson-direct`.
