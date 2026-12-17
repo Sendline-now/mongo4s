@@ -36,11 +36,6 @@ for item in cp[5:-1].split(", "):
     shutil.copyfile(jar, dest)
 PY
 (cd "$out/lib" && sha256sum *.jar) > "$out/jars.sha256"
-if [[ ${COMPARE_700:-0} == 1 ]]; then
-  curl -fsSL --retry 2 https://repo.maven.apache.org/maven2/now/sendline/mongo4s-core_3/7.0.0/mongo4s-core_3-7.0.0.jar -o "$out/release.jar"
-  (cd "$out" && echo '71477bd03f497839771c318458812959226e69f75d014b8acdde42a0533ade8d  release.jar' | sha256sum -c -)
-fi
-
 db=
 worker=
 cleanup() {
@@ -56,39 +51,37 @@ worker=$("$docker" run --rm -d --network "container:$db" --cpuset-cpus "${JVM_CP
 run() { "$docker" exec "$worker" "$@"; }
 tar -C "$jdk" -cf - . | "$docker" cp - "$worker:/opt/"
 tar -C "$out" -cf - lib | "$docker" cp - "$worker:/opt/"
-if [[ -f "$out/release.jar" ]]; then
-  tar -C "$out" -cf - release.jar | "$docker" cp - "$worker:/opt/"
-fi
 "$docker" exec "$db" mongosh --quiet --port 27018 --eval 'db.version()' > "$out/mongo.txt"
 for id in "$db" "$worker"; do
   "$docker" exec "$id" sh -c 'readlink /proc/self/ns/net; grep Cpus_allowed_list /proc/self/status; cat /proc/net/dev'
 done > "$out/network.txt"
 test "$("$docker" exec "$db" readlink /proc/self/ns/net)" = "$(run readlink /proc/self/ns/net)"
 test "$("$docker" inspect --format '{{.HostConfig.NetworkMode}}' "$db" | tr -d '\r')" = none
-flags=(-t 1 -f 3 -wi 3 -w 1s -i 5 -r 1s -foe true -jvmArgs '-Xms1g -Xmx1g -XX:+UseG1GC -XX:ActiveProcessorCount=16')
+flags=(-t 1 -f 3 -foe true -jvmArgs '-Xms1g -Xmx1g -XX:+UseG1GC -XX:ActiveProcessorCount=16')
+short=(-wi 3 -w 1s -i 5 -r 1s)
+long=(-wi 5 -w 2s -i 5 -r 2s)
 if [[ ${SMOKE:-0} == 1 ]]; then
-  flags=(-t 1 -f 1 -wi 1 -w 500ms -i 1 -r 500ms -foe true)
+  flags=(-t 1 -f 1 -foe true)
+  short=(-wi 1 -w 500ms -i 1 -r 500ms)
 fi
 measure() {
-  local name=$1 pattern=$2 cp='/opt/lib/*'
+  local name=$1 pattern=$2
   shift 2
-  if [[ $name == release-* ]]; then cp="/opt/release.jar:$cp"; fi
   echo "$(date -u +%FT%TZ) $name"
-  run /opt/bin/java -cp "$cp" org.openjdk.jmh.Main "${flags[@]}" "$@" -rf json -rff "/tmp/$name.json" "$pattern" \
+  run /opt/bin/java -cp '/opt/lib/*' org.openjdk.jmh.Main "${flags[@]}" "$@" -rf json -rff "/tmp/$name.json" "$pattern" \
     > "$out/$name.log" 2>&1 || { tail -40 "$out/$name.log"; exit 1; }
   run cat "/tmp/$name.json" > "$out/$name.json"
   python3 -c 'import json,sys; rows=json.load(open(sys.argv[1])); assert rows; print(len(rows), "results")' "$out/$name.json"
 }
 if [[ ${SMOKE:-0} == 1 ]]; then
-  measure smoke 'RenderBenchmark.buildFilterAtOnce$|ClientBenchmark[.]|OrderCodecBenchmark[.]' -prof gc
-  measure ping 'PingBenchmark.ping$'
+  measure smoke 'RenderBenchmark.buildFilterAtOnce$|ClientBenchmark[.]|OrderCodecBenchmark[.]' "${short[@]}" -prof gc
+  measure ping 'PingBenchmark.ping$' "${short[@]}"
   exit
 fi
-measure ping 'PingBenchmark.ping$'
+measure ping 'PingBenchmark.ping$' "${short[@]}"
 for suite in ${SUITES:-OrderCodec WireFreeCodec Client Effect Aggregate WideEntity ScalarWireCodec Codec Render ErrorTranslation}; do
   pattern="^mongo4s[.]benchmarks[.]${suite}Benchmark[.]"
-  if [[ -f "$out/release.jar" && ( $suite == Render || $suite == ErrorTranslation ) ]]; then
-    measure "release-$suite" "$pattern" -prof gc
-  fi
-  measure "$suite" "$pattern" -prof gc
+  timing=("${short[@]}")
+  if [[ $suite == Client ]]; then timing=("${long[@]}"); fi
+  measure "$suite" "$pattern" "${timing[@]}" -prof gc
 done
