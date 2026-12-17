@@ -15,6 +15,7 @@ SCHEMES = {
     "light": dict(text="#11151a", muted="#56606c", line="#aab4bf", accent="#367148", other="#8a96a3"),
     "dark": dict(text="#f1f3f5", muted="#959fab", line="#3f4a57", accent="#5bbf7a", other="#667382"),
 }
+NO_BREAK = "\u00a0"
 NS = {"ns/op": 1, "us/op": 1e3, "ms/op": 1e6}
 
 
@@ -57,7 +58,7 @@ def table(corner, columns, rows):
     print(f"| {corner} | {' | '.join(columns)} |")
     print(f"| --- |{' ---: |' * len(columns)}")
     for name, cells in rows:
-        print(f"| {name} | {' | '.join(cells)} |")
+        print(f"| {name} | {' | '.join(cell.replace(' ', NO_BREAK) for cell in cells)} |")
     print()
 
 
