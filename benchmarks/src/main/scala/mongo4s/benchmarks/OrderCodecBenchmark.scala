@@ -13,8 +13,6 @@ import mongo4s.bson.direct.WireCodec
 import mongo4s.bson.BsonDocumentCodec
 import mongo4s.bson.calypso.{CalypsoDecoder, CalypsoEncoder}
 
-import io.circe.generic.auto.given
-
 object OrderCodecBenchmark:
 
   given CalypsoEncoder[Delivery] = CalypsoEncoder.forProduct4("street", "city", "zip", "country")(d => (d.street, d.city, d.zip, d.country))

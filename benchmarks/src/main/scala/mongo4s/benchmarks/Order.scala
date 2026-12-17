@@ -1,15 +1,16 @@
 package mongo4s.benchmarks
 
 import zio.json.JsonCodec
+import io.circe.Codec as CirceCodec
 import org.bson.codecs.{Codec, DecoderContext, EncoderContext}
 import org.bson.{BsonReader, BsonType, BsonWriter}
 
 import mongo4s.bson.direct.WireCodec
 import mongo4s.bson.medeia.MedeiaDocumentCodec
 
-final case class Delivery(street: String, city: String, zip: String, country: String) derives MedeiaDocumentCodec, JsonCodec, WireCodec
+final case class Delivery(street: String, city: String, zip: String, country: String) derives MedeiaDocumentCodec, JsonCodec, CirceCodec.AsObject, WireCodec
 
-final case class Item(sku: String, title: String, quantity: Int, price: Double) derives MedeiaDocumentCodec, JsonCodec, WireCodec
+final case class Item(sku: String, title: String, quantity: Int, price: Double) derives MedeiaDocumentCodec, JsonCodec, CirceCodec.AsObject, WireCodec
 
 final case class Order(
     id: String,
@@ -24,7 +25,7 @@ final case class Order(
     tags: List[String],
     delivery: Delivery,
     items: List[Item],
-) derives MedeiaDocumentCodec, JsonCodec, WireCodec
+) derives MedeiaDocumentCodec, JsonCodec, CirceCodec.AsObject, WireCodec
 
 object Order:
 
