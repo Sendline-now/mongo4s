@@ -288,10 +288,10 @@ Reading 1,000 orders from MongoDB on cats-effect, time and memory for one read, 
 
 | | Time | Memory |
 | --- | ---: | ---: |
-| Plain Java driver, a codec written by hand | 2.9 ms | 5.6 MB |
-| **`mongo4s`** | **3.1 ms** | **7.2 MB** |
-| mongo4cats + circe | 8.9 ms | 46.9 MB |
-| mongo4cats + zio-json | 9.7 ms | 34.7 MB |
+| Plain Java driver, a codec written by hand | 2.9 ms | 5.6 MB |
+| **`mongo4s`** | **3.1 ms** | **7.2 MB** |
+| mongo4cats + circe | 8.9 ms | 46.9 MB |
+| mongo4cats + zio-json | 9.7 ms | 34.7 MB |
 
 On a single document the clients are close, because most of the time is the round trip to the server.
 [BENCHMARKS.md](BENCHMARKS.md) has the other operations, ZIO, [seven codecs](BENCHMARKS.md#codecs) side by side, the

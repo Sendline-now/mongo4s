@@ -40,25 +40,25 @@ Time:
 
 | Operation | Plain Java driver | **mongo4s** | mongo4cats + circe | mongo4cats + zio-json |
 | --- | ---: | ---: | ---: | ---: |
-| Read one order by id | 0.14 ms | 0.20 ms | 0.20 ms | 0.20 ms |
-| Read 100 orders | 0.44 ms | 0.51 ms | 1.06 ms | 1.17 ms |
-| Read 1,000 orders | 2.86 ms | 3.11 ms | 8.89 ms | 9.73 ms |
-| Stream 1,000 orders | 2.84 ms | 3.63 ms | 9.90 ms | 10.8 ms |
-| Insert one order | 0.18 ms | 0.22 ms | 0.22 ms | 0.23 ms |
-| Insert 100 orders | 0.75 ms | 0.85 ms | 1.41 ms | 1.45 ms |
-| Update one order | 0.21 ms | 0.24 ms | 0.26 ms | 0.25 ms |
+| Read one order by id | 0.14 ms | 0.20 ms | 0.20 ms | 0.20 ms |
+| Read 100 orders | 0.44 ms | 0.51 ms | 1.06 ms | 1.17 ms |
+| Read 1,000 orders | 2.86 ms | 3.11 ms | 8.89 ms | 9.73 ms |
+| Stream 1,000 orders | 2.84 ms | 3.63 ms | 9.90 ms | 10.8 ms |
+| Insert one order | 0.18 ms | 0.22 ms | 0.22 ms | 0.23 ms |
+| Insert 100 orders | 0.75 ms | 0.85 ms | 1.41 ms | 1.45 ms |
+| Update one order | 0.21 ms | 0.24 ms | 0.26 ms | 0.25 ms |
 
 Memory allocated in the JVM:
 
 | Operation | Plain Java driver | **mongo4s** | mongo4cats + circe | mongo4cats + zio-json |
 | --- | ---: | ---: | ---: | ---: |
-| Read one order by id | 35.1 KB | 40.9 KB | 79.4 KB | 65.2 KB |
-| Read 100 orders | 0.59 MB | 0.75 MB | 4.72 MB | 3.50 MB |
-| Read 1,000 orders | 5.61 MB | 7.21 MB | 46.9 MB | 34.7 MB |
-| Stream 1,000 orders | 5.61 MB | 7.31 MB | 49.8 MB | 37.4 MB |
-| Insert one order | 26.0 KB | 28.4 KB | 54.0 KB | 51.4 KB |
-| Insert 100 orders | 0.31 MB | 0.36 MB | 2.87 MB | 2.67 MB |
-| Update one order | 23.5 KB | 25.2 KB | 25.6 KB | 25.5 KB |
+| Read one order by id | 35.1 KB | 40.9 KB | 79.4 KB | 65.2 KB |
+| Read 100 orders | 0.59 MB | 0.75 MB | 4.72 MB | 3.50 MB |
+| Read 1,000 orders | 5.61 MB | 7.21 MB | 46.9 MB | 34.7 MB |
+| Stream 1,000 orders | 5.61 MB | 7.31 MB | 49.8 MB | 37.4 MB |
+| Insert one order | 26.0 KB | 28.4 KB | 54.0 KB | 51.4 KB |
+| Insert 100 orders | 0.31 MB | 0.36 MB | 2.87 MB | 2.67 MB |
+| Update one order | 23.5 KB | 25.2 KB | 25.6 KB | 25.5 KB |
 
 ### On ZIO
 
@@ -66,25 +66,25 @@ Time:
 
 | Operation | Plain Java driver | **mongo4s** | mongo4cats + circe | mongo4cats + zio-json |
 | --- | ---: | ---: | ---: | ---: |
-| Read one order by id | 0.14 ms | 0.19 ms | 0.18 ms | 0.18 ms |
-| Read 100 orders | 0.44 ms | 0.49 ms | 1.05 ms | 1.13 ms |
-| Read 1,000 orders | 2.86 ms | 3.15 ms | 9.13 ms | 9.75 ms |
-| Stream 1,000 orders | 2.84 ms | 3.82 ms | 9.72 ms | 10.8 ms |
-| Insert one order | 0.18 ms | 0.20 ms | 0.22 ms | 0.21 ms |
-| Insert 100 orders | 0.75 ms | 0.85 ms | 1.35 ms | 1.44 ms |
-| Update one order | 0.21 ms | 0.23 ms | 0.23 ms | 0.23 ms |
+| Read one order by id | 0.14 ms | 0.19 ms | 0.18 ms | 0.18 ms |
+| Read 100 orders | 0.44 ms | 0.49 ms | 1.05 ms | 1.13 ms |
+| Read 1,000 orders | 2.86 ms | 3.15 ms | 9.13 ms | 9.75 ms |
+| Stream 1,000 orders | 2.84 ms | 3.82 ms | 9.72 ms | 10.8 ms |
+| Insert one order | 0.18 ms | 0.20 ms | 0.22 ms | 0.21 ms |
+| Insert 100 orders | 0.75 ms | 0.85 ms | 1.35 ms | 1.44 ms |
+| Update one order | 0.21 ms | 0.23 ms | 0.23 ms | 0.23 ms |
 
 Memory allocated in the JVM:
 
 | Operation | Plain Java driver | **mongo4s** | mongo4cats + circe | mongo4cats + zio-json |
 | --- | ---: | ---: | ---: | ---: |
-| Read one order by id | 35.1 KB | 41.0 KB | 79.1 KB | 66.6 KB |
-| Read 100 orders | 0.59 MB | 0.75 MB | 4.72 MB | 3.50 MB |
-| Read 1,000 orders | 5.61 MB | 7.21 MB | 47.0 MB | 34.6 MB |
-| Stream 1,000 orders | 5.61 MB | 7.33 MB | 47.1 MB | 34.7 MB |
-| Insert one order | 26.0 KB | 28.7 KB | 53.7 KB | 50.9 KB |
-| Insert 100 orders | 0.31 MB | 0.42 MB | 2.88 MB | 2.67 MB |
-| Update one order | 23.5 KB | 25.4 KB | 25.2 KB | 25.2 KB |
+| Read one order by id | 35.1 KB | 41.0 KB | 79.1 KB | 66.6 KB |
+| Read 100 orders | 0.59 MB | 0.75 MB | 4.72 MB | 3.50 MB |
+| Read 1,000 orders | 5.61 MB | 7.21 MB | 47.0 MB | 34.6 MB |
+| Stream 1,000 orders | 5.61 MB | 7.33 MB | 47.1 MB | 34.7 MB |
+| Insert one order | 26.0 KB | 28.7 KB | 53.7 KB | 50.9 KB |
+| Insert 100 orders | 0.31 MB | 0.42 MB | 2.88 MB | 2.67 MB |
+| Update one order | 23.5 KB | 25.4 KB | 25.2 KB | 25.2 KB |
 
 ### What to take from it
 
@@ -113,25 +113,25 @@ The same order, twelve fields and ten items:
 
 | Codec | Read: time | Read: memory | Write: time | Write: memory |
 | --- | ---: | ---: | ---: | ---: |
-| Hand-written code | 2.01 µs | 5.81 KB | 1.68 µs | 5.55 KB |
-| **mongo4s WireCodec** | 2.10 µs | 7.45 KB | 1.98 µs | 5.84 KB |
-| calypso | 3.55 µs | 16.2 KB | 2.95 µs | 13.3 KB |
-| medeia | 3.52 µs | 16.7 KB | 4.27 µs | 21.3 KB |
-| zio-bson | 3.33 µs | 15.4 KB | 4.89 µs | 21.5 KB |
-| mongo4cats + zio-json | 7.95 µs | 41.6 KB | 6.70 µs | 29.3 KB |
-| mongo4cats + circe | 6.55 µs | 42.4 KB | 5.88 µs | 30.1 KB |
+| Hand-written code | 2.01 µs | 5.81 KB | 1.68 µs | 5.55 KB |
+| **mongo4s WireCodec** | 2.10 µs | 7.45 KB | 1.98 µs | 5.84 KB |
+| calypso | 3.55 µs | 16.2 KB | 2.95 µs | 13.3 KB |
+| medeia | 3.52 µs | 16.7 KB | 4.27 µs | 21.3 KB |
+| zio-bson | 3.33 µs | 15.4 KB | 4.89 µs | 21.5 KB |
+| mongo4cats + zio-json | 7.95 µs | 41.6 KB | 6.70 µs | 29.3 KB |
+| mongo4cats + circe | 6.55 µs | 42.4 KB | 5.88 µs | 30.1 KB |
 
 A small document, a person of seven fields with an address:
 
 | Codec | Read: time | Read: memory | Write: time | Write: memory |
 | --- | ---: | ---: | ---: | ---: |
-| Hand-written code | 0.34 µs | 1.06 KB | 0.26 µs | 1.72 KB |
-| **mongo4s WireCodec** | 0.36 µs | 1.16 KB | 0.29 µs | 1.78 KB |
-| calypso | 0.61 µs | 3.14 KB | 0.45 µs | 3.15 KB |
-| medeia | 0.61 µs | 3.09 KB | 0.66 µs | 4.52 KB |
-| zio-bson | 0.58 µs | 2.76 KB | 0.81 µs | 4.69 KB |
-| mongo4cats + zio-json | 1.19 µs | 7.41 KB | 1.03 µs | 5.27 KB |
-| mongo4cats + circe | 1.23 µs | 7.85 KB | 0.99 µs | 6.08 KB |
+| Hand-written code | 0.34 µs | 1.06 KB | 0.26 µs | 1.72 KB |
+| **mongo4s WireCodec** | 0.36 µs | 1.16 KB | 0.29 µs | 1.78 KB |
+| calypso | 0.61 µs | 3.14 KB | 0.45 µs | 3.15 KB |
+| medeia | 0.61 µs | 3.09 KB | 0.66 µs | 4.52 KB |
+| zio-bson | 0.58 µs | 2.76 KB | 0.81 µs | 4.69 KB |
+| mongo4cats + zio-json | 1.19 µs | 7.41 KB | 1.03 µs | 5.27 KB |
+| mongo4cats + circe | 1.23 µs | 7.85 KB | 0.99 µs | 6.08 KB |
 
 * **Hand-written code** is a codec for this one class on the driver's own reader and writer. It is the practical limit.
 * **`WireCodec`** is what you get from `derives WireCodec`. It reads and writes the bytes directly, with nothing in
@@ -147,13 +147,13 @@ operations as above:
 
 | Operation | Plain Java driver | cats-effect | ZIO | rapid | Kyo |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Read one order by id | 0.14 ms | 0.20 ms | 0.19 ms | 0.17 ms | 0.23 ms |
-| Read 100 orders | 0.44 ms | 0.51 ms | 0.49 ms | 0.45 ms | 0.51 ms |
-| Read 1,000 orders | 2.86 ms | 3.11 ms | 3.15 ms | 3.84 ms | 3.17 ms |
-| Stream 1,000 orders | 2.84 ms | 3.63 ms | 3.82 ms | 3.93 ms | 3.67 ms |
-| Insert one order | 0.18 ms | 0.22 ms | 0.20 ms | 0.17 ms | 0.23 ms |
-| Insert 100 orders | 0.75 ms | 0.85 ms | 0.85 ms | 0.84 ms | 0.88 ms |
-| Update one order | 0.21 ms | 0.24 ms | 0.23 ms | 0.21 ms | 0.27 ms |
+| Read one order by id | 0.14 ms | 0.20 ms | 0.19 ms | 0.17 ms | 0.23 ms |
+| Read 100 orders | 0.44 ms | 0.51 ms | 0.49 ms | 0.45 ms | 0.51 ms |
+| Read 1,000 orders | 2.86 ms | 3.11 ms | 3.15 ms | 3.84 ms | 3.17 ms |
+| Stream 1,000 orders | 2.84 ms | 3.63 ms | 3.82 ms | 3.93 ms | 3.67 ms |
+| Insert one order | 0.18 ms | 0.22 ms | 0.20 ms | 0.17 ms | 0.23 ms |
+| Insert 100 orders | 0.75 ms | 0.85 ms | 0.85 ms | 0.84 ms | 0.88 ms |
+| Update one order | 0.21 ms | 0.24 ms | 0.23 ms | 0.21 ms | 0.27 ms |
 
 Memory is about the same on all four, within 15%.
 
@@ -170,9 +170,9 @@ and `aggregate`, build a `BsonDocument` for each result first. One aggregation t
 
 | Output | 10 documents | 10,000 documents | Memory for 10,000 |
 | --- | ---: | ---: | ---: |
-| `aggregateDirect` | 0.31 ms | **10.4 ms** | **11.7 MB** |
-| `aggregate`, the same `WireCodec` | 0.35 ms | 15.2 ms | 27.2 MB |
-| `aggregate`, a medeia codec | 0.35 ms | 13.9 ms | 29.9 MB |
+| `aggregateDirect` | 0.31 ms | **10.4 ms** | **11.7 MB** |
+| `aggregate`, the same `WireCodec` | 0.35 ms | 15.2 ms | 27.2 MB |
+| `aggregate`, a medeia codec | 0.35 ms | 13.9 ms | 29.9 MB |
 
 With ten documents the differences are within the noise.
 
@@ -180,8 +180,8 @@ The same holds for a wide entity of twenty fields, with options, a sum type and 
 
 | Codec | Read | Write |
 | --- | ---: | ---: |
-| `WireCodec`, directly | **3.72 µs** | **2.85 µs** |
-| `WireCodec`, through a `BsonDocument` | 6.08 µs | 5.10 µs |
+| `WireCodec`, directly | **3.72 µs** | **2.85 µs** |
+| `WireCodec`, through a `BsonDocument` | 6.08 µs | 5.10 µs |
 
 ### Build large filters at once
 
@@ -189,8 +189,8 @@ Each `&&` copies the conditions collected so far, which shows when a filter is b
 
 | Code | Time | Memory |
 | --- | ---: | ---: |
-| `Filter.and(conditions*)` | **0.87 µs** | **24 B** |
-| `conditions.reduce(_ && _)` | 139 µs | 768 KB |
+| `Filter.and(conditions*)` | **0.87 µs** | **24 B** |
+| `conditions.reduce(_ && _)` | 139 µs | 768 KB |
 
 `Update.combine(changes*)` is the same for updates. For a handful of conditions written by hand, use whichever reads better.
 
