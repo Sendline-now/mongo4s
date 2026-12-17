@@ -80,15 +80,15 @@ measure() {
   python3 -c 'import json,sys; rows=json.load(open(sys.argv[1])); assert rows; print(len(rows), "results")' "$out/$name.json"
 }
 if [[ ${SMOKE:-0} == 1 ]]; then
-  measure smoke 'RenderBenchmark.buildFilterAtOnce$|RuntimeBenchmark.catsCount$' -tu s -prof gc
+  measure smoke 'RenderBenchmark.buildFilterAtOnce$|ClientBenchmark[.]|OrderCodecBenchmark[.]' -prof gc
   measure ping 'PingBenchmark.ping$'
   exit
 fi
 measure ping 'PingBenchmark.ping$'
-for suite in ${SUITES:-Render ErrorTranslation Codec WireFreeCodec ScalarWireCodec WideEntity Effect Aggregate Runtime}; do
+for suite in ${SUITES:-OrderCodec WireFreeCodec Client Effect Aggregate WideEntity ScalarWireCodec Codec Render ErrorTranslation}; do
   pattern="^mongo4s[.]benchmarks[.]${suite}Benchmark[.]"
   if [[ -f "$out/release.jar" && ( $suite == Render || $suite == ErrorTranslation ) ]]; then
-    measure "release-$suite" "$pattern" -tu s -prof gc
+    measure "release-$suite" "$pattern" -prof gc
   fi
-  measure "$suite" "$pattern" -tu s -prof gc
+  measure "$suite" "$pattern" -prof gc
 done

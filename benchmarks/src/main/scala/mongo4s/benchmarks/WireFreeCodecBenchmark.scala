@@ -1,19 +1,12 @@
 package mongo4s.benchmarks
 
-import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
 
 import org.openjdk.jmh.annotations.*
 
-import com.mongodb.MongoClientSettings
-import org.bson.io.{BasicOutputBuffer, ByteBufferBsonInput}
-import org.bson.{BsonBinaryReader, BsonBinaryWriter, BsonReader, BsonType, BsonWriter, ByteBufNIO}
-import org.bson.codecs.{Codec, BsonDocumentCodec as DriverBsonDocumentCodec, DecoderContext, EncoderContext}
+import org.bson.{BsonReader, BsonType, BsonWriter}
 
-import mongo4cats.bson.Document as M4CDocument
-import mongo4cats.bson.BsonValue as M4CBsonValue
-import mongo4cats.codecs.{BsonValueCodecProvider, DocumentCodecProvider}
-
+import mongo4s.benchmarks.BsonBytes.*
 import mongo4s.bson.direct.WireCodec
 import mongo4s.bson.BsonDocumentCodec
 import mongo4s.benchmarks.CodecBenchmark.{Address, Person}
@@ -21,15 +14,6 @@ import mongo4s.benchmarks.CodecBenchmark.{Address, Person}
 import io.circe.generic.auto.given
 
 object WireFreeCodecBenchmark:
-
-  private val driverDocCodec = DriverBsonDocumentCodec()
-  private val encoderContext = EncoderContext.builder().build()
-  private val decoderContext = DecoderContext.builder().build()
-
-  private val defaultRegistry = MongoClientSettings.getDefaultCodecRegistry
-
-  private val bsonValueCodec: Codec[M4CBsonValue] = BsonValueCodecProvider.get(classOf[M4CBsonValue], defaultRegistry)
-  private val documentCodec: Codec[M4CDocument]   = DocumentCodecProvider.get(classOf[M4CDocument], defaultRegistry)
 
   private def medeiaCodec: BsonDocumentCodec[Person] =
     import mongo4s.bson.medeia.MedeiaInstances.given
@@ -95,37 +79,11 @@ object WireFreeCodecBenchmark:
     Person(id, name, age, score, active, tags, Address(city, zip))
   end decodeHandWritten
 
-  private def toBytes(write: BsonWriter => Unit): Array[Byte] =
-    val buffer = BasicOutputBuffer()
-    val writer = BsonBinaryWriter(buffer)
-    write(writer)
-    writer.flush()
-    buffer.toByteArray
-
-  private def readerOf(bytes: Array[Byte]): BsonReader =
-    BsonBinaryReader(ByteBufferBsonInput(ByteBufNIO(ByteBuffer.wrap(bytes))))
-
-  private def viaDocument(codec: BsonDocumentCodec[Person], p: Person): Array[Byte] =
-    toBytes(w => driverDocCodec.encode(w, codec.encodeDocument(p), encoderContext))
-
-  private def fromDocument(codec: BsonDocumentCodec[Person], bytes: Array[Byte]): Person =
-    codec.decodeDocument(driverDocCodec.decode(readerOf(bytes), decoderContext)) match
-      case Right(p)  => p
-      case Left(err) => throw err.toThrowable
-
-  private def viaBsonValue(encode: Person => M4CBsonValue, p: Person): Array[Byte] =
-    toBytes(w => bsonValueCodec.encode(w, encode(p), encoderContext))
-
-  private def fromBsonValue(decode: M4CBsonValue => Either[?, Person], bytes: Array[Byte]): Person =
-    decode(M4CBsonValue.document(documentCodec.decode(readerOf(bytes), decoderContext))) match
-      case Right(p)  => p
-      case Left(err) => throw IllegalStateException(err.toString)
-
 end WireFreeCodecBenchmark
 
 @State(Scope.Benchmark)
-@BenchmarkMode(Array(Mode.Throughput))
-@OutputTimeUnit(TimeUnit.MICROSECONDS)
+@BenchmarkMode(Array(Mode.AverageTime))
+@OutputTimeUnit(TimeUnit.NANOSECONDS)
 @Warmup(iterations = 5, time = 1)
 @Measurement(iterations = 10, time = 1)
 @Fork(2)

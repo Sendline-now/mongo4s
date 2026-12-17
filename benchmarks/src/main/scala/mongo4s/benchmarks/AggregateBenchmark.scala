@@ -31,8 +31,8 @@ object AggregateBenchmark:
     Person(s"id-$i", s"name-$i", 20 + (i % 50), i.toDouble, active = true, List("a", "b", "c"), Address("NYC", "10001"))
 
 @State(Scope.Benchmark)
-@BenchmarkMode(Array(Mode.Throughput))
-@OutputTimeUnit(TimeUnit.SECONDS)
+@BenchmarkMode(Array(Mode.AverageTime))
+@OutputTimeUnit(TimeUnit.MICROSECONDS)
 @Warmup(iterations = 3, time = 2)
 @Measurement(iterations = 5, time = 2)
 @Fork(1)

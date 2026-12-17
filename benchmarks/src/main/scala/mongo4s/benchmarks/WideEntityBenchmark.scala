@@ -1,15 +1,11 @@
 package mongo4s.benchmarks
 
-import java.nio.ByteBuffer
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 import org.openjdk.jmh.annotations.*
 
-import org.bson.io.{BasicOutputBuffer, ByteBufferBsonInput}
-import org.bson.{BsonBinaryReader, BsonBinaryWriter, BsonReader, BsonWriter, ByteBufNIO}
-import org.bson.codecs.{BsonDocumentCodec as DriverBsonDocumentCodec, DecoderContext, EncoderContext}
-
+import mongo4s.benchmarks.BsonBytes.*
 import mongo4s.bson.BsonDocumentCodec
 import mongo4s.bson.direct.{DocumentCodecBridge, ScalarWireCodec, WireCodec, WireCodecConfig}
 
@@ -90,20 +86,6 @@ end WideEntity
 object WideEntityBenchmark:
   import WideEntity.*
 
-  private val driverDocCodec = DriverBsonDocumentCodec()
-  private val encoderContext = EncoderContext.builder().build()
-  private val decoderContext = DecoderContext.builder().build()
-
-  private def toBytes(write: BsonWriter => Unit): Array[Byte] =
-    val buffer = BasicOutputBuffer()
-    val writer = BsonBinaryWriter(buffer)
-    write(writer)
-    writer.flush()
-    buffer.toByteArray
-
-  private def readerOf(bytes: Array[Byte]): BsonReader =
-    BsonBinaryReader(ByteBufferBsonInput(ByteBufNIO(ByteBuffer.wrap(bytes))))
-
   private val score = Score(
     home = 2,
     away = 1,
@@ -156,21 +138,13 @@ object WideEntityBenchmark:
     scores = Map(Provider.Betradar -> score, Provider.Lsports -> score, Provider.Genius -> score),
   )
 
-  private val bridged: BsonDocumentCodec[Event] = DocumentCodecBridge.toDocumentCodec[Event]
-
-  private def viaDocument(value: Event): Array[Byte] =
-    toBytes(writer => driverDocCodec.encode(writer, bridged.encodeDocument(value), encoderContext))
-
-  private def fromDocument(bytes: Array[Byte]): Event =
-    bridged.decodeDocument(driverDocCodec.decode(readerOf(bytes), decoderContext)) match
-      case Right(value) => value
-      case Left(error)  => throw error.toThrowable
+  val bridged: BsonDocumentCodec[Event] = DocumentCodecBridge.toDocumentCodec[Event]
 
 end WideEntityBenchmark
 
 @State(Scope.Benchmark)
-@BenchmarkMode(Array(Mode.Throughput))
-@OutputTimeUnit(TimeUnit.MICROSECONDS)
+@BenchmarkMode(Array(Mode.AverageTime))
+@OutputTimeUnit(TimeUnit.NANOSECONDS)
 @Warmup(iterations = 5, time = 1)
 @Measurement(iterations = 10, time = 1)
 @Fork(2)
@@ -181,10 +155,10 @@ class WideEntityBenchmark:
   private val wire  = summon[WireCodec[Event]]
   private val bytes = toBytes(writer => wire.encode(writer, event))
 
-  require(wire.decode(readerOf(bytes)) == event && fromDocument(viaDocument(event)) == event, "the benchmark entity does not round-trip")
+  require(wire.decode(readerOf(bytes)) == event && fromDocument(bridged, viaDocument(bridged, event)) == event, "the benchmark entity does not round-trip")
 
   @Benchmark def wireEncode: Array[Byte] = toBytes(writer => wire.encode(writer, event))
   @Benchmark def wireDecode: Event       = wire.decode(readerOf(bytes))
 
-  @Benchmark def bridgedEncode: Array[Byte] = viaDocument(event)
-  @Benchmark def bridgedDecode: Event       = fromDocument(bytes)
+  @Benchmark def bridgedEncode: Array[Byte] = viaDocument(bridged, event)
+  @Benchmark def bridgedDecode: Event       = fromDocument(bridged, bytes)
