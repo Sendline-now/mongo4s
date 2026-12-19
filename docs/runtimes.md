@@ -111,26 +111,35 @@ default wherever an `RsBridge` is summoned:
 import mongo4s.RsBridgeConfig
 
 given RsBridgeConfig = RsBridgeConfig.default
-  .withBufferSize(512)        // outstanding demand for streaming reads
+  .withBufferSize(512)        // how many documents a streaming read asks the driver for at a time
   .withTimeout(5.seconds)     // per non-streaming operation; unset by default
   .withStrictSingleResult     // fail on a second result instead of taking the first
 ```
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `bufferSize` | 256 | bounds memory against a fast cursor |
+| `bufferSize` | 256 | how many documents a stream asks the driver for first |
+| `maxBufferSize` | 4,096 | what that grows to, which bounds memory against a fast cursor |
 | `timeout` | none | a backstop for a cursor that stops signalling entirely |
 | `strictSingleResult` | off, matching the driver | fails when an operation that expects one result gets a second |
 
-**`bufferSize`.**
+**`bufferSize` and `maxBufferSize`.**
 
-* On `cats`, `zio` and `kyo` it does not apply to `all`, which asks for everything by definition. `rapid` reads `all`
-  through the same buffered source as a stream, so it applies there.
-* On `cats` it is also how many documents a stream gathers before it emits the first. fs2 hands a `Publisher`'s
-  elements on in chunks of that size. With the default of 256, `find().stream.take(1)` reads 256 documents, or the
-  whole result if smaller, before it answers.
+* A stream asks the driver for `bufferSize` documents, then for twice as many each time it has handed the last lot
+  on, up to `maxBufferSize`: 256, 512, 1,024, 2,048, and 4,096 from there. The driver makes one round trip to the
+  server for each request, so a long read makes few of them, and a stream read for its first documents costs one
+  small batch. No more than `maxBufferSize` documents wait between the driver and your stream.
+* `withBufferSize(n)` holds a stream to `n` documents at a time. `withBufferSize(n, growingTo = m)` sets both ends.
+* A query's own [`batchSize`](queries.md) decides the round trips instead: the driver then fetches that many at a
+  time, whatever the stream asks for.
+* Change streams and tailable cursors do not grow. They ask for `bufferSize` at a time, and for one on `cats`.
+* On `cats`, `zio` and `kyo` neither setting applies to `all`, which asks for everything by definition. `rapid` reads
+  `all` through the same buffered source as a stream, so they apply there.
+* On `cats`, `bufferSize` is also how many documents a stream gathers before it emits the first. fs2 hands a
+  `Publisher`'s elements on in chunks of that size. With the default of 256, `find().stream.take(1)` reads 256
+  documents, or the whole result if smaller, before it answers.
 * A stream read for its first few elements, or processed one document at a time as they arrive, wants a smaller
-  `bufferSize`. Change streams already use a buffer of one.
+  `bufferSize`.
 
 **`timeout`.** The driver has its own timeouts; this is a backstop. Streams are deliberately excluded, since a change
 stream that sits idle is working, not stuck. A timeout of zero or less is refused. `withoutTimeout` clears it. For a

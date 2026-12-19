@@ -46,9 +46,17 @@ trait TaskToBridgeInstance:
         .flatMap(xs => ZIO.fromEither(RsBridgeSupport.selectOption(xs, config.strictSingleResult)))
 
     def stream[A](publisher: => Publisher[A])(using Streamable[ZioStream, A]): ZStream[Any, Throwable, A] =
+      if config.maxBufferSize > config.bufferSize
+      then buffered(RsBridgeSupport.streaming(publisher, config), math.max(1, config.bufferSize / 2))
+      else buffered(RsBridgeSupport.translating(publisher), config.bufferSize)
+
+    override def liveStream[A](publisher: => Publisher[A])(using Streamable[ZioStream, A]): ZStream[Any, Throwable, A] =
+      buffered(RsBridgeSupport.translating(publisher), config.bufferSize)
+
+    private def buffered[A](publisher: => Publisher[A], queued: Int): ZStream[Any, Throwable, A] =
       ZStream.unwrap(
-        ZIO.attempt(RsBridgeSupport.translating(publisher)).map { publisher =>
-          publisherToStream(publisher).toZIOStream(config.bufferSize)
+        ZIO.attempt(publisher).map { publisher =>
+          publisherToStream(publisher).toZIOStream(queued)
         }
       )
 

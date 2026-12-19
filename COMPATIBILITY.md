@@ -6,6 +6,7 @@ What the artifacts promise, and what to change when you upgrade. The newest rele
 starts from the release you are on, then read it and every section above it.
 
 * [What the artifacts promise](#what-the-artifacts-promise)
+* [7.1.x to 7.2.0](#upgrading-from-71x-to-720)
 * [7.0.0 to 7.1.0](#upgrading-from-700-to-710)
 * [6.x to 7.0.0](#upgrading-from-6x-to-700)
 * [6.2.0 to 6.3.0](#upgrading-from-620-to-630)
@@ -32,6 +33,17 @@ starts from the release you are on, then read it and every section above it.
 * Every deliberate break inside a major version is listed here and carries a matching MiMa exclusion in
   `build.sbt`, so nothing is waived silently. A major release — `3.0.0`, `4.0.0`, `5.0.0`, `7.0.0` — has no such exceptions: its
   migration guide below is what the major version covers.
+
+## Upgrading from 7.1.x to 7.2.0
+
+Binary compatible: MiMa checks `7.2.0` against `7.0.0`, `7.1.0` and `7.1.1` and finds nothing. One thing behaves
+differently:
+
+* A stream that is read on and on asks the driver for more each time, 256 documents at first and up to 4,096, where
+  it asked for 256 every time. It makes far fewer round trips to the server, and up to 4,096 documents may wait
+  between the driver and the stream. `RsBridgeConfig.default.withBufferSize(256)` holds it to 256 as before, and a
+  `withBufferSize(n)` you already have keeps meaning `n` at a time. See
+  [Bridge configuration](docs/runtimes.md#bridge-configuration).
 
 ## Upgrading from 7.0.0 to 7.1.0
 
