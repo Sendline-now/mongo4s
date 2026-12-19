@@ -66,6 +66,12 @@ trait KyoBridgeInstance:
           )
 
     def stream[A](publisher: => Publisher[A])(using ev: Streamable[KStream, A]): KStream[A] =
+      buffered(RsBridgeSupport.streaming(publisher, config))
+
+    override def liveStream[A](publisher: => Publisher[A])(using ev: Streamable[KStream, A]): KStream[A] =
+      buffered(RsBridgeSupport.translating(publisher))
+
+    private def buffered[A](publisher: => Publisher[A])(using ev: Streamable[KStream, A]): KStream[A] =
       val streamable = tagsOf(ev)
 
       given Tag[Emit[Chunk[A]]] = streamable.emitTag
@@ -73,13 +79,13 @@ trait KyoBridgeInstance:
 
       val opened = Sync.defer {
         Abort.catching[Throwable] {
-          val source = CancellablePublisher(RsBridgeSupport.translating(publisher))
+          val source = CancellablePublisher(publisher)
           Scope.ensure(Sync.defer(source.cancel())).andThen(fromPublisher(source, config.bufferSize))
         }
       }
 
       Stream.unwrap(opened).handle(Scope.run)
-    end stream
+    end buffered
 
     override def foldChunks[A, B](elements: KStream[A], chunkSize: Int, initial: B)(step: (B, List[A]) => KIO[B])(using Effect[KIO], Streamable[KStream, A]): KIO[B] =
       given Tag[Emit[Chunk[A]]] = tagsOf(summon[Streamable[KStream, A]]).emitTag

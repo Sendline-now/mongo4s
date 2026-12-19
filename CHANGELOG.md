@@ -8,6 +8,27 @@ Notable changes per release. Breaking changes and how to migrate are in
 This file starts at `2.0.0`. `1.0.0` was released without one, and `1.1.0` was never published — its changes are
 part of `2.0.0` below.
 
+## 7.2.0
+
+Binary compatible with `7.0.0`, `7.1.0` and `7.1.1`, checked by MiMa.
+
+### Changed
+
+- **A long streaming read makes far fewer round trips.** The driver fetches as many documents per round trip as the
+  stream asks it for, and a stream asked for 256 at a time: 79 round trips for 20,000 documents. It now asks for 256
+  first and for twice as many each time the last lot was read, up to 4,096, which is 8 round trips for the same
+  20,000. A stream read for its first documents still costs one batch of 256. Up to 4,096 documents now wait
+  between the driver and a stream that is read to the end, where 256 did. `RsBridgeConfig.default.withBufferSize(256)`
+  brings the fixed size back. Change streams and tailable cursors are unchanged.
+- On `zio`, a stream that is read for its first documents fetches one batch. It fetched two.
+- On `rapid`, a stream and `all` ask for whole buffers. They asked for one document each time one was read, and the
+  driver answered with batches of uneven size, 23 to 233 documents where the buffer was 256.
+
+### Added
+
+- `RsBridgeConfig.maxBufferSize`, 4,096 by default, and `withBufferSize(n, growingTo = m)` to set both ends.
+  `withBufferSize(n)` holds a stream to `n` documents at a time, as it did.
+
 ## 7.1.1
 
 A patch release. Binary compatible with `7.0.0` and `7.1.0`, checked by MiMa.

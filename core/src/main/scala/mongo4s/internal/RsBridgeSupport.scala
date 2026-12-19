@@ -2,7 +2,7 @@ package mongo4s.internal
 
 import org.reactivestreams.{Publisher, Subscriber, Subscription}
 
-import mongo4s.{MongoError, RsBridgeError}
+import mongo4s.{MongoError, RsBridgeConfig, RsBridgeError}
 
 private[mongo4s] object RsBridgeSupport:
 
@@ -17,6 +17,11 @@ private[mongo4s] object RsBridgeSupport:
           def onError(error: Throwable): Unit               = subscriber.onError(MongoError.translate(error))
           def onComplete(): Unit                            = subscriber.onComplete()
       )
+
+  def streaming[A](publisher: Publisher[A], config: RsBridgeConfig): Publisher[A] =
+    if config.maxBufferSize > config.bufferSize
+    then GrowingDemandPublisher(translating(publisher), config.bufferSize, config.maxBufferSize)
+    else translating(publisher)
 
   def selectOne[A](xs: List[A], strict: Boolean): Either[RsBridgeError, A] =
     xs match

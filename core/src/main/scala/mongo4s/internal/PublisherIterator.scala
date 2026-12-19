@@ -77,10 +77,11 @@ private[mongo4s] final class PublisherIterator[A](
           pending = Some(value)
           taken += 1
           val subscription = subscriptionRef.get
-          if (subscription ne null) && requested < limit
+          if (subscription ne null) && taken == requested && requested < limit
           then
-            requested += 1
-            subscription.request(1L)
+            val next = math.min(capacity.toLong, limit - requested)
+            requested += next
+            subscription.request(next)
           true
 
         case Success(None) =>

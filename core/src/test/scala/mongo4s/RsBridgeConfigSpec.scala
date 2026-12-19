@@ -11,6 +11,7 @@ final class RsBridgeConfigSpec extends AnyWordSpec, Matchers:
 
     "carry the driver's own defaults" in {
       RsBridgeConfig.default.bufferSize shouldBe 256
+      RsBridgeConfig.default.maxBufferSize shouldBe 4096
       RsBridgeConfig.default.timeout shouldBe None
       RsBridgeConfig.default.strictSingleResult shouldBe false
     }
@@ -35,6 +36,18 @@ final class RsBridgeConfigSpec extends AnyWordSpec, Matchers:
     "refuse a buffer size that would stall the first stream using it" in {
       intercept[IllegalArgumentException](RsBridgeConfig.default.withBufferSize(0))
       intercept[IllegalArgumentException](RsBridgeConfig.default.withBufferSize(-1))
+    }
+
+    "hold a stream to one buffer size when given only one, and let it grow when given two" in {
+      val fixed   = RsBridgeConfig.default.withBufferSize(512)
+      val growing = RsBridgeConfig.default.withBufferSize(64, growingTo = 1024)
+
+      (fixed.bufferSize, fixed.maxBufferSize) shouldBe (512, 512)
+      (growing.bufferSize, growing.maxBufferSize) shouldBe (64, 1024)
+    }
+
+    "refuse a buffer that would grow to less than it starts with" in {
+      intercept[IllegalArgumentException](RsBridgeConfig.default.withBufferSize(512, growingTo = 256))
     }
 
     "supply the default through the companion's given" in {
