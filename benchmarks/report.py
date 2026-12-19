@@ -51,7 +51,7 @@ def millis(values):
 
 
 def sizes(values):
-    return scaled(values, [(1 << 20, "MB"), (1 << 10, "KB"), (1, "B")])
+    return scaled(values, [(1 << 30, "GB"), (1 << 20, "MB"), (1 << 10, "KB"), (1, "B")])
 
 
 def table(corner, columns, rows):
@@ -152,6 +152,8 @@ codecs = [
     ("circe", "mongo4cats + circe"),
 ]
 for suite, what in (("OrderCodec", "Order, ten items"), ("WireFreeCodec", "Person, seven fields")):
+    if not (results / f"{suite}.json").exists():
+        continue
     found = load(suite)
     columns = []
     for way in ("Decode", "Encode"):
