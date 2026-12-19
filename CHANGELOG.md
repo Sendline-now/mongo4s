@@ -19,7 +19,8 @@ Binary compatible with `7.0.0`, `7.1.0` and `7.1.1`, checked by MiMa.
   first and for twice as many each time the last lot was read, up to 4,096, which is 8 round trips for the same
   20,000. A stream read for its first documents still costs one batch of 256. Up to 4,096 documents now wait
   between the driver and a stream that is read to the end, where 256 did. `RsBridgeConfig.default.withBufferSize(256)`
-  brings the fixed size back. Change streams and tailable cursors are unchanged.
+  brings the fixed size back. Change streams and tailable cursors are unchanged. A stream of 100,000 orders takes
+  270 ms in the [benchmarks](BENCHMARKS.md), next to 251 ms for the plain Java driver.
 - On `zio`, a stream that is read for its first documents fetches one batch. It fetched two.
 - On `rapid`, a stream and `all` ask for whole buffers. They asked for one document each time one was read, and the
   driver answered with batches of uneven size, 23 to 233 documents where the buffer was 256.

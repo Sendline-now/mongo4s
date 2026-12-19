@@ -7,12 +7,14 @@ runtime is the fastest. Every number here is the time or the memory of **one ope
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="benchmarks/charts/clients-dark.svg">
-  <img src="benchmarks/charts/clients-light.svg" width="480" alt="Reading 1,000 orders on cats-effect: mongo4s takes 3.1 ms and 7.2 MB, mongo4cats 8.9 to 9.7 ms and 35 to 47 MB, the plain Java driver 2.9 ms and 5.6 MB">
+  <img src="benchmarks/charts/clients-light.svg" width="480" alt="Reading 1,000 orders on cats-effect: mongo4s takes 3.6 ms and 7.2 MB, mongo4cats 9.1 to 9.9 ms and 35 to 47 MB, the plain Java driver 3.2 ms and 5.6 MB">
 </picture>
 
-* **Reading 1,000 documents takes 3.1 ms with `mongo4s` and 8.9–9.7 ms with mongo4cats.** The Java driver on its
-  own, with a codec written by hand for this one class, takes 2.9 ms.
+* **Reading 1,000 documents takes 3.6 ms with `mongo4s` and 9.1–9.9 ms with mongo4cats.** The Java driver on its
+  own, with a codec written by hand for this one class, takes 3.2 ms.
 * **It allocates 7.2 MB, where mongo4cats allocates 35–47 MB.** Less garbage means fewer pauses under load.
+* **A stream of 100,000 documents takes 270 ms, 7% more than the plain driver.** mongo4cats takes about 870 ms and
+  allocates five to seven times the memory.
 * **On a single document the clients are close in time.** Most of it is the round trip to the server.
 * **The default codec is nearly as fast as one written by hand**, and three to four times as fast as the
   circe and zio-json codecs of mongo4cats.
@@ -40,25 +42,27 @@ Time:
 
 | Operation | Plain Java driver | **mongo4s** | mongo4cats + circe | mongo4cats + zio-json |
 | --- | ---: | ---: | ---: | ---: |
-| Read one order by id | 0.14 ms | 0.20 ms | 0.20 ms | 0.20 ms |
-| Read 100 orders | 0.44 ms | 0.51 ms | 1.06 ms | 1.17 ms |
-| Read 1,000 orders | 2.86 ms | 3.11 ms | 8.89 ms | 9.73 ms |
-| Stream 1,000 orders | 2.84 ms | 3.63 ms | 9.90 ms | 10.8 ms |
-| Insert one order | 0.18 ms | 0.22 ms | 0.22 ms | 0.23 ms |
-| Insert 100 orders | 0.75 ms | 0.85 ms | 1.41 ms | 1.45 ms |
-| Update one order | 0.21 ms | 0.24 ms | 0.26 ms | 0.25 ms |
+| Read one order by id | 0.14 ms | 0.21 ms | 0.21 ms | 0.22 ms |
+| Read 100 orders | 0.40 ms | 0.46 ms | 1.00 ms | 1.07 ms |
+| Read 1,000 orders | 3.23 ms | 3.58 ms | 9.13 ms | 9.88 ms |
+| Stream 1,000 orders | 2.68 ms | 3.37 ms | 9.70 ms | 10.0 ms |
+| Stream 100,000 orders | 251 ms | 270 ms | 873 ms | 868 ms |
+| Insert one order | 0.16 ms | 0.19 ms | 0.21 ms | 0.21 ms |
+| Insert 100 orders | 0.79 ms | 0.85 ms | 1.51 ms | 1.56 ms |
+| Update one order | 0.18 ms | 0.22 ms | 0.22 ms | 0.22 ms |
 
 Memory allocated in the JVM:
 
 | Operation | Plain Java driver | **mongo4s** | mongo4cats + circe | mongo4cats + zio-json |
 | --- | ---: | ---: | ---: | ---: |
-| Read one order by id | 35.1 KB | 40.9 KB | 79.4 KB | 65.2 KB |
-| Read 100 orders | 0.59 MB | 0.75 MB | 4.72 MB | 3.50 MB |
-| Read 1,000 orders | 5.61 MB | 7.21 MB | 46.9 MB | 34.7 MB |
-| Stream 1,000 orders | 5.61 MB | 7.31 MB | 49.8 MB | 37.4 MB |
-| Insert one order | 26.0 KB | 28.4 KB | 54.0 KB | 51.4 KB |
-| Insert 100 orders | 0.31 MB | 0.36 MB | 2.87 MB | 2.67 MB |
-| Update one order | 23.5 KB | 25.2 KB | 25.6 KB | 25.5 KB |
+| Read one order by id | 34.7 KB | 40.8 KB | 79.3 KB | 66.8 KB |
+| Read 100 orders | 0.59 MB | 0.75 MB | 4.73 MB | 3.50 MB |
+| Read 1,000 orders | 5.61 MB | 7.21 MB | 47.0 MB | 34.7 MB |
+| Stream 1,000 orders | 5.61 MB | 7.30 MB | 49.8 MB | 37.4 MB |
+| Stream 100,000 orders | 0.54 GB | 0.70 GB | 4.86 GB | 3.65 GB |
+| Insert one order | 25.9 KB | 28.5 KB | 53.9 KB | 51.4 KB |
+| Insert 100 orders | 0.31 MB | 0.34 MB | 2.88 MB | 2.67 MB |
+| Update one order | 23.3 KB | 25.2 KB | 25.6 KB | 25.7 KB |
 
 ### On ZIO
 
@@ -66,37 +70,42 @@ Time:
 
 | Operation | Plain Java driver | **mongo4s** | mongo4cats + circe | mongo4cats + zio-json |
 | --- | ---: | ---: | ---: | ---: |
-| Read one order by id | 0.14 ms | 0.19 ms | 0.18 ms | 0.18 ms |
-| Read 100 orders | 0.44 ms | 0.49 ms | 1.05 ms | 1.13 ms |
-| Read 1,000 orders | 2.86 ms | 3.15 ms | 9.13 ms | 9.75 ms |
-| Stream 1,000 orders | 2.84 ms | 3.82 ms | 9.72 ms | 10.8 ms |
-| Insert one order | 0.18 ms | 0.20 ms | 0.22 ms | 0.21 ms |
-| Insert 100 orders | 0.75 ms | 0.85 ms | 1.35 ms | 1.44 ms |
-| Update one order | 0.21 ms | 0.23 ms | 0.23 ms | 0.23 ms |
+| Read one order by id | 0.14 ms | 0.24 ms | 0.23 ms | 0.23 ms |
+| Read 100 orders | 0.40 ms | 0.44 ms | 1.00 ms | 1.08 ms |
+| Read 1,000 orders | 3.23 ms | 3.48 ms | 9.18 ms | 9.57 ms |
+| Stream 1,000 orders | 2.68 ms | 3.33 ms | 9.25 ms | 9.90 ms |
+| Stream 100,000 orders | 251 ms | 262 ms | 858 ms | 926 ms |
+| Insert one order | 0.16 ms | 0.19 ms | 0.20 ms | 0.19 ms |
+| Insert 100 orders | 0.79 ms | 0.87 ms | 1.43 ms | 1.55 ms |
+| Update one order | 0.18 ms | 0.21 ms | 0.21 ms | 0.21 ms |
 
 Memory allocated in the JVM:
 
 | Operation | Plain Java driver | **mongo4s** | mongo4cats + circe | mongo4cats + zio-json |
 | --- | ---: | ---: | ---: | ---: |
-| Read one order by id | 35.1 KB | 41.0 KB | 79.1 KB | 66.6 KB |
-| Read 100 orders | 0.59 MB | 0.75 MB | 4.72 MB | 3.50 MB |
-| Read 1,000 orders | 5.61 MB | 7.21 MB | 47.0 MB | 34.6 MB |
-| Stream 1,000 orders | 5.61 MB | 7.33 MB | 47.1 MB | 34.7 MB |
-| Insert one order | 26.0 KB | 28.7 KB | 53.7 KB | 50.9 KB |
-| Insert 100 orders | 0.31 MB | 0.42 MB | 2.88 MB | 2.67 MB |
-| Update one order | 23.5 KB | 25.4 KB | 25.2 KB | 25.2 KB |
+| Read one order by id | 34.7 KB | 41.1 KB | 79.0 KB | 66.6 KB |
+| Read 100 orders | 0.59 MB | 0.75 MB | 4.73 MB | 3.50 MB |
+| Read 1,000 orders | 5.61 MB | 7.21 MB | 47.0 MB | 34.7 MB |
+| Stream 1,000 orders | 5.61 MB | 7.33 MB | 47.1 MB | 34.8 MB |
+| Stream 100,000 orders | 0.54 GB | 0.71 GB | 4.60 GB | 3.38 GB |
+| Insert one order | 25.9 KB | 28.7 KB | 53.7 KB | 50.7 KB |
+| Insert 100 orders | 0.31 MB | 0.34 MB | 2.86 MB | 2.67 MB |
+| Update one order | 23.3 KB | 25.4 KB | 25.2 KB | 25.0 KB |
 
 ### What to take from it
 
 * **The more documents an operation moves, the larger the difference.** Reading 1,000 orders costs `mongo4s`
   about 10% more time than the plain driver. mongo4cats takes about three times as long as the driver, because it
   builds its own tree of values and then JSON between the bytes and your class.
-* **Writes of many documents follow the same pattern.** Inserting 100 orders is about 1.6 times as fast as with
-  mongo4cats, with a seventh of the garbage.
-* **A stream costs more than a list.** Every document goes through the runtime's own stream, which adds about 30% to the
-  driver's time. It is still more than twice as fast as a stream of mongo4cats.
-* **On one document nobody stands out.** Reading one order by id on ZIO takes `mongo4s` about 8% longer than mongo4cats, and
-  on cats-effect the difference is 4%. Single inserts and updates are within a few percent either way.
+* **Writes of many documents follow the same pattern.** Inserting 100 orders is about 1.7 times as fast as with
+  mongo4cats, with an eighth of the garbage.
+* **A long stream costs little more than the driver.** Every document goes through the runtime's own stream. On 1,000
+  orders that adds about 25% to the driver's time. On 100,000 orders it adds 4–9%, because a stream asks the server
+  for larger batches as it goes: 256 documents first, then twice as many each time, up to 4,096. A stream of
+  mongo4cats takes about three times as long as one of `mongo4s`.
+* **On one document nobody stands out.** Reading one order by id takes `mongo4s` and mongo4cats 0.21–0.24 ms, and the
+  differences between them are within the error of the measurement. Single inserts and updates are within a few percent
+  either way.
 * **A network makes these differences smaller.** Here the server is on the same machine. The memory
   stays the same wherever the server is.
 
@@ -147,18 +156,19 @@ operations as above:
 
 | Operation | Plain Java driver | cats-effect | ZIO | rapid | Kyo |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Read one order by id | 0.14 ms | 0.20 ms | 0.19 ms | 0.17 ms | 0.23 ms |
-| Read 100 orders | 0.44 ms | 0.51 ms | 0.49 ms | 0.45 ms | 0.51 ms |
-| Read 1,000 orders | 2.86 ms | 3.11 ms | 3.15 ms | 3.84 ms | 3.17 ms |
-| Stream 1,000 orders | 2.84 ms | 3.63 ms | 3.82 ms | 3.93 ms | 3.67 ms |
-| Insert one order | 0.18 ms | 0.22 ms | 0.20 ms | 0.17 ms | 0.23 ms |
-| Insert 100 orders | 0.75 ms | 0.85 ms | 0.85 ms | 0.84 ms | 0.88 ms |
-| Update one order | 0.21 ms | 0.24 ms | 0.23 ms | 0.21 ms | 0.27 ms |
+| Read one order by id | 0.14 ms | 0.21 ms | 0.24 ms | 0.22 ms | 0.27 ms |
+| Read 100 orders | 0.40 ms | 0.46 ms | 0.44 ms | 0.48 ms | 0.52 ms |
+| Read 1,000 orders | 3.23 ms | 3.58 ms | 3.48 ms | 3.76 ms | 3.62 ms |
+| Stream 1,000 orders | 2.68 ms | 3.37 ms | 3.33 ms | 3.24 ms | 3.33 ms |
+| Stream 100,000 orders | 251 ms | 270 ms | 262 ms | 274 ms | 263 ms |
+| Insert one order | 0.16 ms | 0.19 ms | 0.19 ms | 0.16 ms | 0.22 ms |
+| Insert 100 orders | 0.79 ms | 0.85 ms | 0.87 ms | 0.80 ms | 0.82 ms |
+| Update one order | 0.18 ms | 0.22 ms | 0.21 ms | 0.18 ms | 0.27 ms |
 
-Memory is about the same on all four, within 15%.
+Memory is about the same on all four, within 10%.
 
 * If your application already uses a runtime, stay with it. The differences are smaller than one query without an index.
-* rapid has the shortest path for a single document, and takes longer than the others to read a large result.
+* rapid has the shortest path for a single write, and takes a little longer than the others to read a large result.
 * These are calls one at a time. They say nothing about how a runtime schedules thousands of fibers.
 
 ## Getting the most out of mongo4s
@@ -196,15 +206,16 @@ Each `&&` copies the conditions collected so far, which shows when a filter is b
 
 ## How it was measured
 
-Measured with [JMH](https://github.com/openjdk/jmh) on December 17 and 18, 2026. The code is in
+Measured with [JMH](https://github.com/openjdk/jmh): the clients and the runtimes on December 19, 2026, the codecs and
+the advice on December 17 and 18. The code is in
 [benchmarks](benchmarks/src/main/scala/mongo4s/benchmarks): `ClientBenchmark` for the clients and the runtimes,
 `OrderCodecBenchmark` and `WireFreeCodecBenchmark` for the codecs, and `AggregateBenchmark`, `WideEntityBenchmark` and
 `RenderBenchmark` for the advice. The module has more suites, which guard against regressions.
 
 * One call at a time, from one thread, on a connection that is already open. Each number is the mean of 3 JVMs with 5
   iterations each, after a warmup.
-* JMH's 99.9% error is at most 7% of the score for the clients, and usually under 3%. For the codecs it is under 4%.
-  Read smaller differences as none.
+* JMH's 99.9% error is under 7% of the score for the clients, except for reading one order by id on cats-effect, where
+  it reaches 11%. For the codecs it is under 4%. Read smaller differences as none.
 * Each benchmark first checks that every library reads back equal documents.
 * The memory is what the client allocates in the JVM. It leaves out the server.
 * MongoDB and the JVM run in two containers that share a loopback interface, on separate CPU sets.
