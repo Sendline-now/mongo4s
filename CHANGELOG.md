@@ -8,6 +8,15 @@ Notable changes per release. Breaking changes and how to migrate are in
 This file starts at `2.0.0`. `1.0.0` was released without one, and `1.1.0` was never published — its changes are
 part of `2.0.0` below.
 
+## 7.1.1
+
+A patch release. Binary compatible with `7.0.0` and `7.1.0`, checked by MiMa.
+
+### Dependencies
+
+- `zio` `2.1.28`. The build uses sbt `2.1.3`.
+- Releases are published from a `v*` tag by GitHub Actions.
+
 ## 7.1.0
 
 Binary compatible with `7.0.0`, checked by MiMa.

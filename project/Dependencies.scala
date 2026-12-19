@@ -13,7 +13,7 @@ object Dependencies {
     val catsEffectTesting = "1.8.0"
     val fs2               = "3.16.0"
 
-    val zio                       = "2.1.27"
+    val zio                       = "2.1.28"
     val zioPrelude                = "1.0.0-RC49"
     val zioInteropReactiveStreams = "2.0.2"
 
@@ -30,7 +30,7 @@ object Dependencies {
     val zioSchema  = "1.9.2"
 
     val testcontainers = "2.0.5"
-    val micrometer     = "1.17.1"
+    val micrometer     = "1.17.4"
 
     val scalatest = "3.2.20"
   }
