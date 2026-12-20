@@ -77,7 +77,7 @@ object WireProductDerivation:
   ): WireCodec[A] =
     lazy val codecs = codecsThunk()
     val stored      = labels.indices.filterNot(notStored)
-    val indexOf     = stored.map(i => (labels(i), i)).toMap
+    val lookup      = FieldLookup(labels, notStored)
     val storedNames = stored.map(labels).toArray
 
     new FieldCodec[A]:
@@ -112,12 +112,18 @@ object WireProductDerivation:
         val values = new Array[Any](labels.length)
         java.util.Arrays.fill(values.asInstanceOf[Array[AnyRef]], WireProductDerivation.Unread)
 
+        val fieldCodecs = codecs
+        var expected    = 0
+
         while reader.readBsonType() != BsonType.END_OF_DOCUMENT
         do
-          val name = reader.readName()
-          indexOf.get(name) match
-            case Some(idx) => values(idx) = WirePath.under(labels(idx))(codecs(idx).decode(reader))
-            case None      => reader.skipValue()
+          val idx = lookup.indexOf(reader.readName(), expected)
+
+          if idx >= 0
+          then
+            values(idx) = WirePath.under(labels(idx))(fieldCodecs(idx).decode(reader))
+            expected = idx + 1
+          else reader.skipValue()
         end while
 
         var i = 0
