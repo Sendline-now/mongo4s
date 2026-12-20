@@ -49,7 +49,7 @@ private[mongo4s] final class FindQueryImpl[F[*], S[*], A](
   def explain(verbosity: ExplainVerbosity): F[BsonDocument] =
     rs.one(found(documents, limit).explain(classOf[BsonDocument], verbosity))
 
-  def first: F[Option[A]]                  = rs.option(publisher(Some(1)))
+  def first: F[Option[A]]                  = rs.option(if options.tailable then publisher(Some(1)) else single)
   def all: F[List[A]]                      = rs.list(publisher(limit))
   def stream(using Streamable[S, A]): S[A] = streamed(publisher(limit))
 
@@ -69,6 +69,10 @@ private[mongo4s] final class FindQueryImpl[F[*], S[*], A](
   private def publisher(effectiveLimit: Option[Int]): Publisher[A] = typed match
     case Some(collection) => found(collection, effectiveLimit)
     case None             => DecodingPublisher(found(documents, effectiveLimit), codec.decodeDocument)
+
+  private def single: Publisher[A] = typed match
+    case Some(collection) => found(collection, Some(1)).first()
+    case None             => DecodingPublisher(found(documents, Some(1)).first(), codec.decodeDocument)
 
   private def attemptingPublisher(effectiveLimit: Option[Int]): Publisher[DecodeResult[A]] =
     AttemptingPublisher(found(documents, effectiveLimit), codec.decodeDocument)

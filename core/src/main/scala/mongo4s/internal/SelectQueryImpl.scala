@@ -20,6 +20,8 @@ private[mongo4s] object SelectQueryImpl:
 
     def publisher(effectiveLimit: Option[Int]): Publisher[B] = DecodingPublisher(documents(effectiveLimit), decode)
 
+    def single: Publisher[B] = DecodingPublisher(documents(Some(1)).first(), decode)
+
     def attemptingPublisher(effectiveLimit: Option[Int]): Publisher[DecodeResult[B]] =
       AttemptingPublisher(documents(effectiveLimit), decode)
 
@@ -29,7 +31,7 @@ private[mongo4s] object SelectQueryImpl:
       else rs.stream(publisher)
 
     new SelectQuery[F, S, B]:
-      def first: F[Option[B]]                  = rs.option(publisher(Some(1)))
+      def first: F[Option[B]]                  = rs.option(if live then publisher(Some(1)) else single)
       def all: F[List[B]]                      = rs.list(publisher(limit))
       def stream(using Streamable[S, B]): S[B] = streamed(publisher(limit))
 
