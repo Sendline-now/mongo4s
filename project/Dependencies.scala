@@ -30,7 +30,7 @@ object Dependencies {
     val zioSchema  = "1.9.2"
 
     val testcontainers = "2.0.5"
-    val micrometer     = "1.17.4"
+    val micrometer     = "1.18.1"
 
     val scalatest = "3.2.20"
   }

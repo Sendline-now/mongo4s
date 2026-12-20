@@ -146,9 +146,9 @@ stream that sits idle is working, not stuck. A timeout of zero or less is refuse
 limit on a whole operation, see [`withTimeout`](connecting.md#timeouts).
 
 **`strictSingleResult`.** Operations that expect at most one document read two, not the whole cursor: enough to
-notice a second result under `strictSingleResult`, and no more. `find(...).first` and `AggregateQuery.first` also push
-a `limit`/`$limit` to the server, so the server sends one document and `strictSingleResult` has nothing to catch
-there. It guards `distinct` and the other single-result publishers.
+notice a second result under `strictSingleResult`, and no more. `find(...).first` asks the server for a single batch
+of one document and `AggregateQuery.first` pushes a `$limit`, so the server sends one document and
+`strictSingleResult` has nothing to catch there. It guards `distinct` and the other single-result publishers.
 
 The bridge raises `RsBridgeError` for its own failures: `EmptyResult`, `TooManyResults` and `Timeout`.
 
