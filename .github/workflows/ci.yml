@@ -139,8 +139,13 @@ jobs:
           MONGO4S_VERSION: 0.0.0-consumer
           MONGO4S_REPOSITORY: ../target/consumer-repository
         run: |
+          # An sbt server keeps the environment it started with, so each Scala version has a server of its own.
+          export JAVA_HOME="$JAVA_HOME_17_X64"
           for scala in 3.9.0 3.10.1; do
-            JAVA_HOME="$JAVA_HOME_17_X64" CONSUMER_SCALA="$scala" sbt "Test/compile; run"
+            export CONSUMER_SCALA="$scala"
+            sbt "show scalaVersion" | grep -F "$scala"
+            sbt "Test/compile; run"
+            sbt shutdown
           done
 
   forward-compat:
