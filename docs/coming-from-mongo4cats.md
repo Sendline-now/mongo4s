@@ -25,6 +25,7 @@ does not write everything the way circe did. Read [The stored data](#the-stored-
 
 This page was checked against `mongo4cats` 0.8.0 and its circe module.
 
+* [Side by side](#side-by-side)
 * [Before you start](#before-you-start)
 * [One collection at a time](#one-collection-at-a-time)
 * [The stored data](#the-stored-data)
@@ -32,6 +33,272 @@ This page was checked against `mongo4cats` 0.8.0 and its circe module.
 * [What behaves differently](#what-behaves-differently)
 * [Transactions](#transactions)
 * [Tests](#tests)
+
+## Side by side
+
+The same small program over a collection of orders, in both libraries.
+
+### The model
+
+The codec is derived in both. `mongo4s` adds a value for each field, and the queries below use them in place of strings:
+
+<table>
+<tr><th width="50%">mongo4cats</th><th width="50%">mongo4s</th></tr>
+<tr><td valign="top">
+
+```scala mongo4cats
+final case class Order(
+    _id: ObjectId,
+    customer: String,
+    status: String,
+    total: Int,
+) derives Codec.AsObject
+
+given MongoCodecProvider[Order] =
+  deriveCirceCodecProvider[Order]
+```
+
+</td><td valign="top">
+
+```scala mongo4s
+final case class Order(
+    _id: ObjectId,
+    customer: String,
+    status: String,
+    total: Int,
+) derives WireCodec
+
+val id       = Field.of[Order](_._id)
+val customer = Field.of[Order](_.customer)
+val status   = Field.of[Order](_.status)
+val total    = Field.of[Order](_.total)
+```
+
+</td></tr>
+</table>
+
+### Connecting
+
+<table>
+<tr><th width="50%">mongo4cats</th><th width="50%">mongo4s</th></tr>
+<tr><td valign="top">
+
+```scala mongo4cats
+MongoClient
+  .fromConnectionString[IO](uri)
+  .use { client =>
+    for
+      db     <- client.getDatabase("shop")
+      orders <-
+        db.getCollectionWithCodec[Order]("orders")
+      _      <- program(orders)
+    yield ()
+  }
+```
+
+</td><td valign="top">
+
+```scala mongo4s
+MongoClientResource
+  .fromConnectionString[IO](uri)
+  .use { client =>
+    for
+      db     <- client.getDatabase("shop")
+      orders <-
+        db.getDirectCollection[Order]("orders")
+      _      <- program(orders)
+    yield ()
+  }
+```
+
+</td></tr>
+</table>
+
+### Index and insert
+
+<table>
+<tr><th width="50%">mongo4cats</th><th width="50%">mongo4s</th></tr>
+<tr><td valign="top">
+
+```scala mongo4cats
+orders.createIndex(
+  Index.ascending("customer").descending("total")
+) *>
+  orders.insertOne(order)
+```
+
+</td><td valign="top">
+
+```scala mongo4s
+orders.createIndex(
+  Index.ascending(customer).descending(total)
+) *>
+  orders.insertOne(order)
+```
+
+</td></tr>
+</table>
+
+### Find
+
+<table>
+<tr><th width="50%">mongo4cats</th><th width="50%">mongo4s</th></tr>
+<tr><td valign="top">
+
+```scala mongo4cats
+orders
+  .find(
+    Filter.eq("status", "paid") &&
+      Filter.gte("total", 100)
+  )
+  .sortByDesc("total")
+  .limit(10)
+  .all
+```
+
+</td><td valign="top">
+
+```scala mongo4s
+orders
+  .find(
+    status.equalTo("paid") &&
+      total.gte(100)
+  )
+  .sort(Sort.desc(total))
+  .limit(10)
+  .all
+```
+
+</td></tr>
+</table>
+
+### Update
+
+<table>
+<tr><th width="50%">mongo4cats</th><th width="50%">mongo4s</th></tr>
+<tr><td valign="top">
+
+```scala mongo4cats
+orders.updateOne(
+  Filter.eq("_id", orderId),
+  Update.set("status", "shipped").inc("total", 5)
+)
+```
+
+</td><td valign="top">
+
+```scala mongo4s
+orders.updateOne(
+  id.equalTo(orderId),
+  status.set("shipped").and(total.inc(5)),
+)
+```
+
+</td></tr>
+</table>
+
+To get the changed document back, `mongo4cats` needs an option. In `mongo4s` it is the default:
+
+<table>
+<tr><th width="50%">mongo4cats</th><th width="50%">mongo4s</th></tr>
+<tr><td valign="top">
+
+```scala mongo4cats
+orders.findOneAndUpdate(
+  Filter.eq("_id", orderId),
+  Update.set("status", "delivered"),
+  FindOneAndUpdateOptions(
+    returnDocument = ReturnDocument.AFTER
+  )
+)
+```
+
+</td><td valign="top">
+
+```scala mongo4s
+orders.findOneAndUpdate(
+  id.equalTo(orderId),
+  status.set("delivered"),
+)
+```
+
+</td></tr>
+</table>
+
+### Aggregate
+
+<table>
+<tr><th width="50%">mongo4cats</th><th width="50%">mongo4s</th></tr>
+<tr><td valign="top">
+
+```scala mongo4cats
+final case class Spent(_id: String, total: Int)
+    derives Codec.AsObject
+
+given MongoCodecProvider[Spent] =
+  deriveCirceCodecProvider[Spent]
+
+orders
+  .aggregateWithCodec[Spent](
+    Aggregate
+      .matchBy(Filter.eq("status", "paid"))
+      .group(
+        "$customer",
+        Accumulator.sum("total", "$total")
+      )
+      .sort(Sort.desc("total"))
+  )
+  .all
+```
+
+</td><td valign="top">
+
+```scala mongo4s
+final case class Spent(_id: String, total: Int)
+    derives WireCodec
+
+orders
+  .aggregateDirect[Spent](
+    Seq(
+      Stage.matching(status.equalTo("paid")),
+      Stage.groupBy(customer)(
+        "total" -> Accumulator.sum(total)
+      ),
+      Stage.sortBy(Sort.desc(total)),
+    )
+  )
+  .all
+```
+
+</td></tr>
+</table>
+
+### Watch
+
+<table>
+<tr><th width="50%">mongo4cats</th><th width="50%">mongo4s</th></tr>
+<tr><td valign="top">
+
+```scala mongo4cats
+orders.watch
+  .fullDocument(FullDocument.UPDATE_LOOKUP)
+  .stream
+  .map(change => change.fullDocument)
+```
+
+</td><td valign="top">
+
+```scala mongo4s
+orders
+  .watch()
+  .map(change => change.fullDocument)
+```
+
+</td></tr>
+</table>
+
+[`Mongo4catsSideBySideSpec`](../benchmarks/src/test/scala/mongo4s/benchmarks/Mongo4catsSideBySideSpec.scala) compiles
+both programs, with their imports, and checks that this page shows the same code.
 
 ## Before you start
 
@@ -182,17 +449,28 @@ The guides on [fields and filters](fields-and-filters.md), [updates](updates.md)
 
 In `mongo4cats` you pass the session to every call. In `mongo4s` the body has it implicitly:
 
-```scala
-// mongo4cats
-client.transact { session =>
-  users.insertOne(session, user) *> events.insertOne(session, event)
-}
+<table>
+<tr><th width="50%">mongo4cats</th><th width="50%">mongo4s</th></tr>
+<tr><td valign="top">
 
-// mongo4s
-client.withTransaction {
-  users.insertOne(user) *> events.insertOne(event)
+```scala mongo4cats
+client.transact { session =>
+  orders.insertOne(session, order) *>
+    archive.insertOne(session, order)
 }
 ```
+
+</td><td valign="top">
+
+```scala mongo4s
+client.withTransaction {
+  orders.insertOne(order) *>
+    archive.insertOne(order)
+}
+```
+
+</td></tr>
+</table>
 
 That makes one mistake easy. A helper method that `withTransaction` calls has to take the session as
 `(using Option[ClientSession])`. Without the parameter it still compiles, and its writes land outside the transaction.
