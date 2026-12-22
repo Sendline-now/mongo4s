@@ -83,12 +83,17 @@ object ReadmeReferencesSpec:
     "Window"                   -> "core/src/main/scala/mongo4s/operations/Window.scala",
   )
 
+  /** Names of mongo4cats, which the guide for moving from it sets beside the names of this library. */
+  val ofMongo4cats: Set[String] = Set("Filter.eq", "Filter.gte")
+
+  val fromMongo4cats: Path = Path.of("docs", "coming-from-mongo4cats.md")
+
   /** The README and every guide under `docs/`: the documents whose names are checked. */
   val documents: List[Path] =
     Path.of("README.md") :: Option(Path.of("docs").toFile.listFiles).toList.flatten.map(_.toPath).filter(_.toString.endsWith(".md")).sortBy(_.toString)
 
 final class ReadmeReferencesSpec extends AnyWordSpec, Matchers:
-  import ReadmeReferencesSpec.{documents, known}
+  import ReadmeReferencesSpec.{documents, fromMongo4cats, known, ofMongo4cats}
 
   private val fence     = "```scala"
   private val reference = raw"\b([A-Z][A-Za-z0-9]*)\.([a-z][A-Za-z0-9]*)".r
@@ -128,6 +133,7 @@ final class ReadmeReferencesSpec extends AnyWordSpec, Matchers:
     for
       document <- documents
       name     <- undefined(snippetsOf(Files.readString(document)))
+      if document != fromMongo4cats || !ofMongo4cats.contains(name)
     yield s"$name in $document"
 
   "the documents this check reads" should {
