@@ -197,6 +197,7 @@ adds codecs for `NonEmptyList` and the rest of `cats.data`. See [BSON codecs](do
 | --- | --- |
 | [Getting started](docs/getting-started.md) | installing, the quick start line by line, other runtimes and codecs |
 | [Connecting](docs/connecting.md) | settings, TLS from mounted files, health checks, concerns, timeouts, tracing |
+| [Coming from mongo4cats](docs/coming-from-mongo4cats.md) | matching the data already stored, the calls side by side, moving one collection at a time |
 | [Fields and filters](docs/fields-and-filters.md) | `Field.of`, stored paths, every filter operator, geospatial queries |
 | [Updates and writes](docs/updates.md) | update operators, array elements, write options, bulk writes, write results |
 | [Queries](docs/queries.md) | `find`, projections, partial reads with `selectAs`, `explain`, reading past bad documents |
@@ -316,7 +317,7 @@ Each of those, the failure that motivated it, the sharp edges accepted along the
   official Java driver, for `cats-effect` with `FS2` and for `ZIO`, and it runs on Scala 2.12 and 2.13 as well as
   Scala 3. If you are not on Scala 3, use it. `mongo4s` adds `Kyo` and `rapid`, an AST-free codec path,
   counters and leases, and an in-memory `FakeMongoCollection` for unit tests where `mongo4cats` starts an embedded
-  MongoDB.
+  MongoDB. The guide [Coming from mongo4cats](docs/coming-from-mongo4cats.md) shows how to move.
 - **[ReactiveMongo](https://github.com/ReactiveMongo/ReactiveMongo)** is its own non-blocking driver, built on
   `Future`, with a Play module. `mongo4s` wraps the official driver instead, so a new server feature arrives with the
   driver.
