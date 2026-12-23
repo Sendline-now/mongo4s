@@ -7,12 +7,12 @@ runtime is the fastest. Every number here is the time or the memory of **one ope
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="benchmarks/charts/clients-dark.svg">
-  <img src="benchmarks/charts/clients-light.svg" width="480" alt="Reading 1,000 orders on cats-effect: mongo4s takes 2.9 ms and 6.4 MB, mongo4cats 9.2 to 9.9 ms and 35 to 47 MB, the plain Java driver 2.9 ms and 5.6 MB">
+  <img src="benchmarks/charts/clients-light.svg" width="480" alt="Reading 1,000 orders on cats-effect: mongo4s takes 2.9 ms and 6.7 MB, mongo4cats 9.2 to 9.9 ms and 36 to 49 MB, the plain Java driver 2.9 ms and 5.9 MB">
 </picture>
 
 * **Reading 1,000 documents takes 2.9 ms with `mongo4s` and 9.2–9.9 ms with mongo4cats.** The Java driver on its
   own, with a codec written by hand for this one class, takes 2.9 ms as well.
-* **It allocates 6.4 MB, where mongo4cats allocates 35–47 MB.** Less garbage means fewer pauses under load.
+* **It allocates 6.7 MB, where mongo4cats allocates 36–49 MB.** Less garbage means fewer pauses under load.
 * **A stream of 100,000 documents takes 256 ms, level with the plain driver.** mongo4cats takes 900–940 ms and
   allocates six to eight times the memory.
 * **On a single document the clients are close in time.** Most of it is the round trip to the server.
@@ -55,14 +55,14 @@ Memory allocated in the JVM:
 
 | Operation | Plain Java driver | **mongo4s** | mongo4cats + circe | mongo4cats + zio-json |
 | --- | ---: | ---: | ---: | ---: |
-| Read one order by id | 35.3 KB | 38.0 KB | 79.2 KB | 66.9 KB |
-| Read 100 orders | 0.59 MB | 0.66 MB | 4.73 MB | 3.50 MB |
-| Read 1,000 orders | 5.61 MB | 6.35 MB | 46.8 MB | 34.7 MB |
-| Stream 1,000 orders | 5.61 MB | 6.45 MB | 49.8 MB | 37.4 MB |
-| Stream 100,000 orders | 0.54 GB | 0.62 GB | 4.86 GB | 3.65 GB |
-| Insert one order | 25.9 KB | 28.4 KB | 54.0 KB | 51.3 KB |
-| Insert 100 orders | 0.31 MB | 0.34 MB | 2.88 MB | 2.67 MB |
-| Update one order | 23.5 KB | 25.2 KB | 25.6 KB | 25.7 KB |
+| Read one order by id | 36.2 KB | 38.9 KB | 81.1 KB | 68.5 KB |
+| Read 100 orders | 0.62 MB | 0.70 MB | 4.96 MB | 3.67 MB |
+| Read 1,000 orders | 5.88 MB | 6.66 MB | 49.1 MB | 36.4 MB |
+| Stream 1,000 orders | 5.88 MB | 6.76 MB | 52.3 MB | 39.2 MB |
+| Stream 100,000 orders | 0.59 GB | 0.67 GB | 5.22 GB | 3.92 GB |
+| Insert one order | 26.5 KB | 29.1 KB | 55.3 KB | 52.5 KB |
+| Insert 100 orders | 0.33 MB | 0.36 MB | 3.01 MB | 2.80 MB |
+| Update one order | 24.1 KB | 25.8 KB | 26.2 KB | 26.3 KB |
 
 ### On ZIO
 
@@ -83,14 +83,14 @@ Memory allocated in the JVM:
 
 | Operation | Plain Java driver | **mongo4s** | mongo4cats + circe | mongo4cats + zio-json |
 | --- | ---: | ---: | ---: | ---: |
-| Read one order by id | 35.3 KB | 38.2 KB | 79.1 KB | 66.5 KB |
-| Read 100 orders | 0.59 MB | 0.66 MB | 4.71 MB | 3.50 MB |
-| Read 1,000 orders | 5.61 MB | 6.35 MB | 47.0 MB | 34.7 MB |
-| Stream 1,000 orders | 5.61 MB | 6.47 MB | 47.1 MB | 34.8 MB |
-| Stream 100,000 orders | 0.54 GB | 0.62 GB | 4.58 GB | 3.39 GB |
-| Insert one order | 25.9 KB | 28.7 KB | 53.5 KB | 51.0 KB |
-| Insert 100 orders | 0.31 MB | 0.34 MB | 2.88 MB | 2.67 MB |
-| Update one order | 23.5 KB | 25.4 KB | 25.2 KB | 25.2 KB |
+| Read one order by id | 36.2 KB | 39.2 KB | 81.0 KB | 68.1 KB |
+| Read 100 orders | 0.62 MB | 0.70 MB | 4.94 MB | 3.67 MB |
+| Read 1,000 orders | 5.88 MB | 6.66 MB | 49.3 MB | 36.4 MB |
+| Stream 1,000 orders | 5.88 MB | 6.79 MB | 49.3 MB | 36.5 MB |
+| Stream 100,000 orders | 0.59 GB | 0.67 GB | 4.92 GB | 3.64 GB |
+| Insert one order | 26.5 KB | 29.4 KB | 54.8 KB | 52.2 KB |
+| Insert 100 orders | 0.33 MB | 0.36 MB | 3.01 MB | 2.80 MB |
+| Update one order | 24.1 KB | 26.0 KB | 25.8 KB | 25.8 KB |
 
 ### What to take from it
 
@@ -121,25 +121,25 @@ The same order, twelve fields and ten items:
 
 | Codec | Read: time | Read: memory | Write: time | Write: memory |
 | --- | ---: | ---: | ---: | ---: |
-| Hand-written code | 1.95 µs | 5.81 KB | 1.71 µs | 5.55 KB |
-| **mongo4s WireCodec** | 1.96 µs | 6.57 KB | 1.91 µs | 5.83 KB |
-| calypso | 3.52 µs | 16.1 KB | 3.01 µs | 13.3 KB |
-| medeia | 3.54 µs | 16.7 KB | 4.24 µs | 21.2 KB |
-| zio-bson | 3.31 µs | 15.4 KB | 4.81 µs | 21.5 KB |
-| mongo4cats + zio-json | 7.99 µs | 41.6 KB | 6.64 µs | 29.4 KB |
-| mongo4cats + circe | 6.56 µs | 42.4 KB | 6.18 µs | 30.1 KB |
+| Hand-written code | 1.95 µs | 5.95 KB | 1.71 µs | 5.69 KB |
+| **mongo4s WireCodec** | 1.96 µs | 6.73 KB | 1.91 µs | 5.97 KB |
+| calypso | 3.52 µs | 16.5 KB | 3.01 µs | 13.6 KB |
+| medeia | 3.54 µs | 17.1 KB | 4.24 µs | 21.7 KB |
+| zio-bson | 3.31 µs | 15.7 KB | 4.81 µs | 22.0 KB |
+| mongo4cats + zio-json | 7.99 µs | 42.6 KB | 6.64 µs | 30.1 KB |
+| mongo4cats + circe | 6.56 µs | 43.4 KB | 6.18 µs | 30.9 KB |
 
 A small document, a person of seven fields with an address:
 
 | Codec | Read: time | Read: memory | Write: time | Write: memory |
 | --- | ---: | ---: | ---: | ---: |
-| Hand-written code | 0.34 µs | 1.06 KB | 0.25 µs | 1.71 KB |
-| **mongo4s WireCodec** | 0.33 µs | 1.17 KB | 0.29 µs | 1.78 KB |
-| calypso | 0.60 µs | 3.11 KB | 0.44 µs | 3.15 KB |
-| medeia | 0.62 µs | 3.09 KB | 0.66 µs | 4.53 KB |
-| zio-bson | 0.60 µs | 2.76 KB | 0.79 µs | 4.68 KB |
-| mongo4cats + zio-json | 1.23 µs | 7.34 KB | 1.09 µs | 5.28 KB |
-| mongo4cats + circe | 1.22 µs | 7.86 KB | 1.02 µs | 6.02 KB |
+| Hand-written code | 0.34 µs | 1.09 KB | 0.25 µs | 1.75 KB |
+| **mongo4s WireCodec** | 0.33 µs | 1.19 KB | 0.29 µs | 1.83 KB |
+| calypso | 0.60 µs | 3.18 KB | 0.44 µs | 3.22 KB |
+| medeia | 0.62 µs | 3.17 KB | 0.66 µs | 4.63 KB |
+| zio-bson | 0.60 µs | 2.82 KB | 0.79 µs | 4.79 KB |
+| mongo4cats + zio-json | 1.23 µs | 7.52 KB | 1.09 µs | 5.40 KB |
+| mongo4cats + circe | 1.22 µs | 8.05 KB | 1.02 µs | 6.17 KB |
 
 * **Hand-written code** is a codec for this one class on the driver's own reader and writer. It is the practical limit.
 * **`WireCodec`** is what you get from `derives WireCodec`. It reads and writes the bytes directly, with nothing in
@@ -180,9 +180,9 @@ and `aggregate`, build a `BsonDocument` for each result first. One aggregation t
 
 | Output | 10 documents | 10,000 documents | Memory for 10,000 |
 | --- | ---: | ---: | ---: |
-| `aggregateDirect` | 0.27 ms | **9.64 ms** | **10.4 MB** |
-| `aggregate`, the same `WireCodec` | 0.31 ms | 14.3 ms | 25.1 MB |
-| `aggregate`, a medeia codec | 0.31 ms | 12.5 ms | 30.4 MB |
+| `aggregateDirect` | 0.27 ms | **9.64 ms** | **11.0 MB** |
+| `aggregate`, the same `WireCodec` | 0.31 ms | 14.3 ms | 26.3 MB |
+| `aggregate`, a medeia codec | 0.31 ms | 12.5 ms | 31.8 MB |
 
 With ten documents the differences are within the noise.
 
@@ -200,7 +200,7 @@ Each `&&` copies the conditions collected so far, which shows when a filter is b
 | Code | Time | Memory |
 | --- | ---: | ---: |
 | `Filter.and(conditions*)` | **0.85 µs** | **24 B** |
-| `conditions.reduce(_ && _)` | 134 µs | 768 KB |
+| `conditions.reduce(_ && _)` | 134 µs | 787 KB |
 
 `Update.combine(changes*)` is the same for updates. For a handful of conditions written by hand, use whichever reads better.
 
@@ -217,6 +217,7 @@ Measured with [JMH](https://github.com/openjdk/jmh) on December 20, 2026. The co
   reaches 18%. Read smaller differences as none.
 * Each benchmark first checks that every library reads back equal documents.
 * The memory is what the client allocates in the JVM. It leaves out the server.
+  Memory is in decimal units: 1 KB is 1,000 bytes.
 * MongoDB and the JVM run in two containers that share a loopback interface, on separate CPU sets.
 
 | | |
