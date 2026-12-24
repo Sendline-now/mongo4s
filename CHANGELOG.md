@@ -8,6 +8,20 @@ Notable changes per release. Breaking changes and how to migrate are in
 This file starts at `2.0.0`. `1.0.0` was released without one, and `1.1.0` was never published — its changes are
 part of `2.0.0` below.
 
+## Unreleased
+
+### Fixed
+
+- **A canceled transaction could leave a write behind, outside the transaction.** A `withTransaction` canceled while
+  one of its operations was still on its way asked the driver for the rollback at once. The driver's session is not
+  made for two operations at a time: the rollback was refused, and the refusal was not reported. A write still waiting
+  for a connection could then be sent on its own, and stay. In other cases the transaction stayed open on the server,
+  holding its locks, until `transactionLifetimeLimitSeconds` ended it. Now nothing new starts once a rollback has
+  begun, and the rollback waits for the operation already running, for 10 seconds at most. The same goes for a
+  transaction that fails while operations run in parallel in it, and for one whose operation ran out of
+  `RsBridgeConfig.timeout`. Affects `cats`, `zio` and `kyo`; a canceled transaction on `rapid` is still left to the
+  server's timeout.
+
 ## 7.2.1
 
 A patch release. Binary compatible with `7.0.0`, `7.1.0`, `7.1.1` and `7.2.0`, checked by MiMa.

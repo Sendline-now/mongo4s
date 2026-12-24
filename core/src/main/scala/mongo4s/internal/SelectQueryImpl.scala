@@ -2,7 +2,7 @@ package mongo4s.internal
 
 import org.bson.BsonDocument
 import org.reactivestreams.Publisher
-import com.mongodb.reactivestreams.client.FindPublisher
+import com.mongodb.reactivestreams.client.{ClientSession, FindPublisher}
 
 import mongo4s.{RsBridge, Streamable}
 import mongo4s.queries.{DecodeAttempts, SelectQuery}
@@ -15,15 +15,15 @@ private[mongo4s] object SelectQueryImpl:
       limit: Option[Int],
       decoder: BsonDocumentDecoder[B],
       live: Boolean,
-  )(using rs: RsBridge[F, S]): SelectQuery[F, S, B] =
+  )(using session: Option[ClientSession])(using rs: RsBridge[F, S]): SelectQuery[F, S, B] =
     val decode = decoder.decodeDocument
 
-    def publisher(effectiveLimit: Option[Int]): Publisher[B] = DecodingPublisher(documents(effectiveLimit), decode)
+    def publisher(effectiveLimit: Option[Int]): Publisher[B] = DecodingPublisher(TransactionScope.within(documents(effectiveLimit)), decode)
 
-    def single: Publisher[B] = DecodingPublisher(documents(Some(1)).first(), decode)
+    def single: Publisher[B] = DecodingPublisher(TransactionScope.within(documents(Some(1)).first()), decode)
 
     def attemptingPublisher(effectiveLimit: Option[Int]): Publisher[DecodeResult[B]] =
-      AttemptingPublisher(documents(effectiveLimit), decode)
+      AttemptingPublisher(TransactionScope.within(documents(effectiveLimit)), decode)
 
     def streamed[C](publisher: => Publisher[C])(using Streamable[S, C]): S[C] =
       if live

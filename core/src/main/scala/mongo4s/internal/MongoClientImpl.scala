@@ -27,7 +27,7 @@ private[mongo4s] final class MongoClientImpl[F[*], S[*]](
       case Some(s) => underlying.listDatabaseNames(s)
       case None    => underlying.listDatabaseNames()
 
-    rs.stream(publisher)
+    rs.stream(TransactionScope.within(publisher))
   end listDatabaseNames
 
   def listDatabases(using
@@ -37,7 +37,7 @@ private[mongo4s] final class MongoClientImpl[F[*], S[*]](
       case Some(s) => underlying.listDatabases(s, classOf[BsonDocument])
       case None    => underlying.listDatabases(classOf[BsonDocument])
 
-    rs.stream(publisher)
+    rs.stream(TransactionScope.within(publisher))
   end listDatabases
 
   def bulkWrite(writes: Seq[ClientWrite], options: BulkWriteOptions)(using session: Option[ClientSession]): F[ClientBulkWriteResult] =
@@ -52,7 +52,7 @@ private[mongo4s] final class MongoClientImpl[F[*], S[*]](
           case Some(s) => underlying.bulkWrite(s, models, driverOptions)
           case None    => underlying.bulkWrite(models, driverOptions)
 
-        F.map(rs.one(publisher))(ClientBulkWriteResult.fromDriver)
+        F.map(rs.one(TransactionScope.within(publisher)))(ClientBulkWriteResult.fromDriver)
       }
 
   def watch(options: WatchOptions[BsonDocument])(using

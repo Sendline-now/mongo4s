@@ -61,7 +61,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
         case Some(s) => typedCollection.insertOne(s, document, DriverOptions.insertOne(options))
         case None    => typedCollection.insertOne(document, DriverOptions.insertOne(options))
 
-      F.map(rs.one(publisher)) { result =>
+      F.map(rs.one(TransactionScope.within(publisher))) { result =>
         InsertOneResult.fromDriver(result)
       }
     }
@@ -77,7 +77,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
           case Some(s) => typedCollection.insertMany(s, documentsList, DriverOptions.insertMany(options))
           case None    => typedCollection.insertMany(documentsList, DriverOptions.insertMany(options))
 
-        F.map(rs.one(publisher)) { result =>
+        F.map(rs.one(TransactionScope.within(publisher))) { result =>
           InsertManyResult.fromDriver(result)
         }
       }
@@ -92,7 +92,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
         case Some(s) => typedCollection.replaceOne(s, filter.toBson(naming), replacement, driverOptions)
         case None    => typedCollection.replaceOne(filter.toBson(naming), replacement, driverOptions)
 
-      F.map(rs.one(publisher))(UpdateResult.fromDriver)
+      F.map(rs.one(TransactionScope.within(publisher)))(UpdateResult.fromDriver)
     }
 
   def updateOne(filter: Filter[A], update: Update[A], options: UpdateOptions)(using session: Option[ClientSession]): F[UpdateResult] =
@@ -101,7 +101,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
 
       val publisher = DriverUpdates.updateOne(typedCollection, session, filter.toBson(naming), update, naming, driverOptions)
 
-      F.map(rs.one(publisher))(UpdateResult.fromDriver)
+      F.map(rs.one(TransactionScope.within(publisher)))(UpdateResult.fromDriver)
     }
 
   def updateMany(filter: Filter[A], update: Update[A], options: UpdateOptions)(using session: Option[ClientSession]): F[UpdateResult] =
@@ -110,7 +110,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
 
       val publisher = DriverUpdates.updateMany(typedCollection, session, filter.toBson(naming), update, naming, driverOptions)
 
-      F.map(rs.one(publisher))(UpdateResult.fromDriver)
+      F.map(rs.one(TransactionScope.within(publisher)))(UpdateResult.fromDriver)
     }
 
   def deleteOne(filter: Filter[A], options: DeleteOptions)(using session: Option[ClientSession]): F[DeleteResult] =
@@ -121,7 +121,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
         case Some(s) => typedCollection.deleteOne(s, filter.toBson(naming), driverOptions)
         case None    => typedCollection.deleteOne(filter.toBson(naming), driverOptions)
 
-      F.map(rs.one(publisher)) { result =>
+      F.map(rs.one(TransactionScope.within(publisher))) { result =>
         DeleteResult.fromDriver(result)
       }
     }
@@ -134,7 +134,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
         case Some(s) => typedCollection.deleteMany(s, filter.toBson(naming), driverOptions)
         case None    => typedCollection.deleteMany(filter.toBson(naming), driverOptions)
 
-      F.map(rs.one(publisher)) { result =>
+      F.map(rs.one(TransactionScope.within(publisher))) { result =>
         DeleteResult.fromDriver(result)
       }
     }
@@ -151,7 +151,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
 
       val publisher = DriverUpdates.findOneAndUpdate(typedCollection, session, filter.toBson(naming), update, naming, driverOptions)
 
-      rs.option(publisher)
+      rs.option(TransactionScope.within(publisher))
     }
 
   def findOneAndReplace(filter: Filter[A], replacement: A, options: FindOneAndReplaceOptions[A])(using
@@ -164,7 +164,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
         case Some(s) => typedCollection.findOneAndReplace(s, filter.toBson(naming), replacement, driverOptions)
         case None    => typedCollection.findOneAndReplace(filter.toBson(naming), replacement, driverOptions)
 
-      rs.option(publisher)
+      rs.option(TransactionScope.within(publisher))
     }
 
   def findOneAndDelete(filter: Filter[A], options: FindOneAndDeleteOptions[A])(using session: Option[ClientSession]): F[Option[A]] =
@@ -175,7 +175,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
         case Some(s) => typedCollection.findOneAndDelete(s, filter.toBson(naming), driverOptions)
         case None    => typedCollection.findOneAndDelete(filter.toBson(naming), driverOptions)
 
-      rs.option(publisher)
+      rs.option(TransactionScope.within(publisher))
     }
 
   def count(filter: Filter[A], options: CountOptions)(using session: Option[ClientSession]): F[Long] =
@@ -187,7 +187,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.countDocuments(s, bson, driverOptions)
         case None    => underlying.countDocuments(bson, driverOptions)
 
-      F.map(rs.one(publisher))(_.longValue)
+      F.map(rs.one(TransactionScope.within(publisher)))(_.longValue)
     }
 
   def estimatedCount(options: EstimatedCountOptions): F[Long] =
@@ -207,7 +207,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
           case Some(s) => typedCollection.bulkWrite(s, models, driverOptions)
           case None    => typedCollection.bulkWrite(models, driverOptions)
 
-        F.map(rs.one(publisher))(BulkWriteResult.fromDriver)
+        F.map(rs.one(TransactionScope.within(publisher)))(BulkWriteResult.fromDriver)
       }
   end bulkWrite
 
@@ -277,7 +277,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.createIndex(s, keys, options)
         case None    => underlying.createIndex(keys, options)
 
-      rs.one(publisher)
+      rs.one(TransactionScope.within(publisher))
     }
 
   def createIndexes(indexes: Seq[Index[A]])(using session: Option[ClientSession]): F[List[String]] =
@@ -295,7 +295,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
           case Some(s) => underlying.createIndexes(s, models, driverOptions)
           case None    => underlying.createIndexes(models, driverOptions)
 
-        rs.list(publisher)
+        rs.list(TransactionScope.within(publisher))
       }
 
   def listIndexes(using session: Option[ClientSession]): F[List[BsonDocument]] =
@@ -304,7 +304,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.listIndexes(s, classOf[BsonDocument])
         case None    => underlying.listIndexes(classOf[BsonDocument])
 
-      rs.list(publisher)
+      rs.list(TransactionScope.within(publisher))
     }
 
   def createSearchIndex(index: SearchIndex[A]): F[String] = F.map(createSearchIndexes(List(index)))(_.head)
@@ -323,7 +323,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.dropIndex(s, indexName)
         case None    => underlying.dropIndex(indexName)
 
-      rs.unit(publisher)
+      rs.unit(TransactionScope.within(publisher))
     }
 
   def dropIndexes(using session: Option[ClientSession]): F[Unit] =
@@ -332,7 +332,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.dropIndexes(s)
         case None    => underlying.dropIndexes()
 
-      rs.unit(publisher)
+      rs.unit(TransactionScope.within(publisher))
     }
 
   def renameCollection(to: String, dropTarget: Boolean)(using session: Option[ClientSession]): F[Unit] =
@@ -344,7 +344,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.renameCollection(s, target, options)
         case None    => underlying.renameCollection(target, options)
 
-      rs.unit(publisher)
+      rs.unit(TransactionScope.within(publisher))
     }
 
   def drop(using session: Option[ClientSession]): F[Unit] =
@@ -353,7 +353,7 @@ private[mongo4s] final class DirectMongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.drop(s)
         case None    => underlying.drop()
 
-      rs.unit(publisher)
+      rs.unit(TransactionScope.within(publisher))
     }
 
   def watch(options: WatchOptions[A])(using session: Option[ClientSession])(using Streamable[S, ChangeEvent[A]]): S[ChangeEvent[A]] =

@@ -5,6 +5,7 @@ import scala.concurrent.duration.{Duration, FiniteDuration}
 import com.mongodb.MongoException
 import com.mongodb.reactivestreams.client.ClientSession
 
+import mongo4s.internal.TransactionScope
 import mongo4s.operations.TransactionOptions
 import mongo4s.{Effect, ExitCase, MongoSession, RsBridge}
 
@@ -43,12 +44,19 @@ trait session:
 
       def attempt(until: Option[FiniteDuration]): F[A] =
         F.flatMap(MongoSession.startTransaction[F](session, options)) { _ =>
+          val scope          = TransactionScope.open(session)
           val bodyThenCommit = F.flatMap(F.suspend(fa))(a => F.map(commit(until))(_ => a))
+          val close          = F.delay(TransactionScope.close(session, scope))
+
+          def rollBack(cause: Option[Throwable]): F[Unit] =
+            F.flatMap(MongoSession.settleQuietly[F, S](scope)) { _ =>
+              F.flatMap(MongoSession.abortQuietly[F, S](session, cause))(_ => close)
+            }
 
           F.guaranteeCase(bodyThenCommit) {
-            case ExitCase.Succeeded      => F.unit
-            case ExitCase.Errored(error) => MongoSession.abortQuietly[F, S](session, Some(error))
-            case ExitCase.Canceled       => MongoSession.abortQuietly[F, S](session, None)
+            case ExitCase.Succeeded      => close
+            case ExitCase.Errored(error) => rollBack(Some(error))
+            case ExitCase.Canceled       => rollBack(None)
           }
         }
 

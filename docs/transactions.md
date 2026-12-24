@@ -68,6 +68,15 @@ is reaped.
 The `rapid` backend builds `guaranteeCase` from `attempt`, which sees success and failure only. An interrupt reaches a
 `rapid` fiber at once from JDK 21 on; before that only a sleeping one notices it.
 
+The rollback waits for an operation of the transaction that is still running, because the driver cannot run two at a
+time in one session. So canceling a transaction takes as long as its current operation, but no more than 10 seconds:
+after that the rollback is tried anyway, and if the driver refuses it, the server ends the transaction when
+`transactionLifetimeLimitSeconds` runs out. An operation started after the rollback has begun fails with an
+`IllegalStateException` and is not sent.
+
+This covers the operations of `MongoClient`, `MongoDatabase` and `MongoCollection`. Calls you make on the driver's own
+`underlying` with the session are not seen, so do not leave one running when the transaction ends.
+
 A rollback that itself fails is attached to the original error as a suppressed exception. It does not replace the
 error that caused it.
 

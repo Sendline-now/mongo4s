@@ -49,7 +49,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.insertOne(s, encoded, DriverOptions.insertOne(options))
         case None    => underlying.insertOne(encoded, DriverOptions.insertOne(options))
 
-      F.map(rs.one(publisher)) { result =>
+      F.map(rs.one(TransactionScope.within(publisher))) { result =>
         InsertOneResult.fromDriver(result)
       }
     }
@@ -65,7 +65,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
           case Some(s) => underlying.insertMany(s, encoded, DriverOptions.insertMany(options))
           case None    => underlying.insertMany(encoded, DriverOptions.insertMany(options))
 
-        F.map(rs.one(publisher)) { result =>
+        F.map(rs.one(TransactionScope.within(publisher))) { result =>
           InsertManyResult.fromDriver(result)
         }
       }
@@ -85,7 +85,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.replaceOne(s, filter.toBson(naming), codec.encodeDocument(replacement), driverOptions)
         case None    => underlying.replaceOne(filter.toBson(naming), codec.encodeDocument(replacement), driverOptions)
 
-      F.map(rs.one(publisher))(UpdateResult.fromDriver)
+      F.map(rs.one(TransactionScope.within(publisher)))(UpdateResult.fromDriver)
     }
 
   def updateOne(filter: Filter[A], update: Update[A], options: UpdateOptions)(using session: Option[ClientSession]): F[UpdateResult] =
@@ -94,7 +94,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
 
       val publisher = DriverUpdates.updateOne(underlying, session, filter.toBson(naming), update, naming, driverOptions)
 
-      F.map(rs.one(publisher))(UpdateResult.fromDriver)
+      F.map(rs.one(TransactionScope.within(publisher)))(UpdateResult.fromDriver)
     }
 
   def updateMany(
@@ -107,7 +107,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
 
       val publisher = DriverUpdates.updateMany(underlying, session, filter.toBson(naming), update, naming, driverOptions)
 
-      F.map(rs.one(publisher))(UpdateResult.fromDriver)
+      F.map(rs.one(TransactionScope.within(publisher)))(UpdateResult.fromDriver)
     }
 
   def deleteOne(filter: Filter[A], options: DeleteOptions)(using
@@ -120,7 +120,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.deleteOne(s, filter.toBson(naming), driverOptions)
         case None    => underlying.deleteOne(filter.toBson(naming), driverOptions)
 
-      F.map(rs.one(publisher)) { result =>
+      F.map(rs.one(TransactionScope.within(publisher))) { result =>
         DeleteResult.fromDriver(result)
       }
     }
@@ -135,7 +135,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.deleteMany(s, filter.toBson(naming), driverOptions)
         case None    => underlying.deleteMany(filter.toBson(naming), driverOptions)
 
-      F.map(rs.one(publisher)) { result =>
+      F.map(rs.one(TransactionScope.within(publisher))) { result =>
         DeleteResult.fromDriver(result)
       }
     }
@@ -198,7 +198,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.countDocuments(s, bson, driverOptions)
         case None    => underlying.countDocuments(bson, driverOptions)
 
-      F.map(rs.one(publisher))(_.longValue)
+      F.map(rs.one(TransactionScope.within(publisher)))(_.longValue)
     }
 
   def estimatedCount(options: EstimatedCountOptions): F[Long] =
@@ -218,7 +218,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
           case Some(s) => underlying.bulkWrite(s, models, driverOptions)
           case None    => underlying.bulkWrite(models, driverOptions)
 
-        F.map(rs.one(publisher))(BulkWriteResult.fromDriver)
+        F.map(rs.one(TransactionScope.within(publisher)))(BulkWriteResult.fromDriver)
       }
 
   def aggregate[B](pipeline: Seq[Stage[A]])(using
@@ -260,7 +260,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.createIndex(s, keys, options)
         case None    => underlying.createIndex(keys, options)
 
-      rs.one(publisher)
+      rs.one(TransactionScope.within(publisher))
     }
 
   def createIndexes(indexes: Seq[Index[A]])(using session: Option[ClientSession]): F[List[String]] =
@@ -278,7 +278,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
           case Some(s) => underlying.createIndexes(s, models, driverOptions)
           case None    => underlying.createIndexes(models, driverOptions)
 
-        rs.list(publisher)
+        rs.list(TransactionScope.within(publisher))
       }
 
   def listIndexes(using session: Option[ClientSession]): F[List[BsonDocument]] =
@@ -287,7 +287,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.listIndexes(s, classOf[BsonDocument])
         case None    => underlying.listIndexes(classOf[BsonDocument])
 
-      rs.list(publisher)
+      rs.list(TransactionScope.within(publisher))
     }
 
   def createSearchIndex(index: SearchIndex[A]): F[String] = F.map(createSearchIndexes(List(index)))(_.head)
@@ -306,7 +306,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.dropIndex(s, indexName)
         case None    => underlying.dropIndex(indexName)
 
-      rs.unit(publisher)
+      rs.unit(TransactionScope.within(publisher))
     }
 
   def dropIndexes(using session: Option[ClientSession]): F[Unit] =
@@ -315,7 +315,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.dropIndexes(s)
         case None    => underlying.dropIndexes()
 
-      rs.unit(publisher)
+      rs.unit(TransactionScope.within(publisher))
     }
 
   def renameCollection(to: String, dropTarget: Boolean)(using session: Option[ClientSession]): F[Unit] =
@@ -327,7 +327,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.renameCollection(s, target, options)
         case None    => underlying.renameCollection(target, options)
 
-      rs.unit(publisher)
+      rs.unit(TransactionScope.within(publisher))
     }
 
   def drop(using session: Option[ClientSession]): F[Unit] =
@@ -336,7 +336,7 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
         case Some(s) => underlying.drop(s)
         case None    => underlying.drop()
 
-      rs.unit(publisher)
+      rs.unit(TransactionScope.within(publisher))
     }
 
   def watch(options: WatchOptions[A])(using
@@ -379,8 +379,8 @@ private[mongo4s] final class MongoCollectionImpl[F[*], S[*], A](
         case None    => underlying.watch(stages.asJava, classOf[BsonDocument])
   end changeStreamPublisher
 
-  private def decodeOptional(publisher: org.reactivestreams.Publisher[BsonDocument]): F[Option[A]] =
-    F.flatMap(rs.option(publisher)) {
+  private def decodeOptional(publisher: org.reactivestreams.Publisher[BsonDocument])(using Option[ClientSession]): F[Option[A]] =
+    F.flatMap(rs.option(TransactionScope.within(publisher))) {
       case None           => F.pure(None)
       case Some(document) => F.map(Effect.fromEither(codec.decodeDocument(document)))(Some(_))
     }

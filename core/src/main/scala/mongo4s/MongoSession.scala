@@ -4,9 +4,11 @@ import java.util.concurrent.{ThreadLocalRandom, TimeUnit}
 
 import scala.concurrent.duration.FiniteDuration
 
+import reactor.core.publisher.Mono
 import com.mongodb.MongoException
 import com.mongodb.reactivestreams.client.ClientSession
 
+import mongo4s.internal.TransactionScope
 import mongo4s.operations.TransactionOptions
 
 object MongoSession:
@@ -25,12 +27,20 @@ object MongoSession:
 
   def commitTransaction[F[*], S[*]](session: ClientSession)(using rs: RsBridge[F, S]): F[Unit] =
     rs.unit {
-      session.commitTransaction()
+      TransactionScope.within(session.commitTransaction())(using Some(session))
     }
 
   def abortTransaction[F[*], S[*]](session: ClientSession)(using rs: RsBridge[F, S]): F[Unit] =
     rs.unit {
       session.abortTransaction()
+    }
+
+  private[mongo4s] def settleQuietly[F[*], S[*]](scope: TransactionScope)(using F: Effect[F], rs: RsBridge[F, S]): F[Unit] =
+    F.suspend {
+      val settled = scope.settle()
+      if settled.isDone
+      then F.unit
+      else F.handleErrorWith(rs.unit(Mono.fromFuture(settled)))(_ => F.unit)
     }
 
   private[mongo4s] def abortQuietly[F[*], S[*]](session: ClientSession, cause: Option[Throwable])(using
