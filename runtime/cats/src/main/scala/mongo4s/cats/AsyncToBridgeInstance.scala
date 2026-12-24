@@ -21,7 +21,7 @@ trait AsyncToBridgeInstance:
 
     def stream[A](publisher: => Publisher[A])(using Streamable[CatsStream[F], A]): Stream[F, A] =
       Stream
-        .eval(source(publisher))
+        .eval(F.delay(RsBridgeSupport.streaming(publisher, config)))
         .flatMap(ChunkSubscriber.stream(_, config.bufferSize))
 
     override def liveStream[A](publisher: => Publisher[A])(using Streamable[CatsStream[F], A]): Stream[F, A] =

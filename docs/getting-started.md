@@ -10,9 +10,9 @@ Pick one runtime module and add the repository module if you want the CRUD layer
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "mongo4s-cats"         % "7.1.1", // or mongo4s-zio, mongo4s-kyo, mongo4s-rapid
-  "now.sendline" %% "mongo4s-repositories" % "7.1.1", // optional: BaseMongoRepository, counters, leases
-  "now.sendline" %% "mongo4s-testkit"      % "7.1.1" % Test, // optional: in-memory fakes for unit tests
+  "now.sendline" %% "mongo4s-cats"         % "7.2.1", // or mongo4s-zio, mongo4s-kyo, mongo4s-rapid
+  "now.sendline" %% "mongo4s-repositories" % "7.2.1", // optional: BaseMongoRepository, counters, leases
+  "now.sendline" %% "mongo4s-testkit"      % "7.2.1" % Test, // optional: in-memory fakes for unit tests
 )
 ```
 

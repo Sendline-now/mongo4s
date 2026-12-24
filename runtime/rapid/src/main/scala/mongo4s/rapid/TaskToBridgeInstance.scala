@@ -37,10 +37,13 @@ trait TaskToBridgeInstance:
         case Left(error) => Task.error(error)
 
     def stream[A](publisher: => Publisher[A])(using Streamable[RapidStream, A]): Stream[A] =
-      iterated(publisher, config.bufferSize, Long.MaxValue)
+      iterated(RsBridgeSupport.streaming(publisher, config), config.bufferSize, Long.MaxValue)
+
+    override def liveStream[A](publisher: => Publisher[A])(using Streamable[RapidStream, A]): Stream[A] =
+      iterated(RsBridgeSupport.translating(publisher), config.bufferSize, Long.MaxValue)
 
     private def iterated[A](publisher: => Publisher[A], bufferSize: Int, limit: Long): Stream[A] =
-      Stream.fromIteratorManaged[A](Task(PublisherIterator(RsBridgeSupport.translating(publisher), bufferSize, limit))) {
+      Stream.fromIteratorManaged[A](Task(PublisherIterator(publisher, bufferSize, limit))) {
         case iterator: PublisherIterator[?] => Task(iterator.cancel())
         case _                              => Task.pure(())
       }
@@ -71,6 +74,6 @@ trait TaskToBridgeInstance:
       )
 
     private def probe[A](publisher: => Publisher[A]): Task[List[A]] =
-      iterated(publisher, RsBridgeSupport.SingleResultProbe, RsBridgeSupport.SingleResultProbe.toLong).toList
+      iterated(RsBridgeSupport.translating(publisher), RsBridgeSupport.SingleResultProbe, RsBridgeSupport.SingleResultProbe.toLong).toList
 
 object TaskToBridgeInstance extends TaskToBridgeInstance

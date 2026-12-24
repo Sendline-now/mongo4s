@@ -11,6 +11,7 @@ first; the rest can be read in any order.
 | --- | --- |
 | [Getting started](getting-started.md) | install the library, understand the quick start, or use another runtime or codec |
 | [Connecting](connecting.md) | build the client from settings, use TLS, check health, set concerns and timeouts, add tracing |
+| [Coming from mongo4cats](coming-from-mongo4cats.md) | move a service from `mongo4cats`, one collection at a time, over the data it already has |
 
 ## Reading and writing
 

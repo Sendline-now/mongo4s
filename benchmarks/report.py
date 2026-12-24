@@ -47,11 +47,11 @@ def times(values):
 
 
 def millis(values):
-    return [f"{value / 1e6:.2f} ms" if value < 1e7 else f"{value / 1e6:.1f} ms" for value in values]
+    return [f"{value / 1e6:.2f} ms" if value < 1e7 else f"{value / 1e6:.1f} ms" if value < 1e8 else f"{value / 1e6:,.0f} ms" for value in values]
 
 
 def sizes(values):
-    return scaled(values, [(1 << 20, "MB"), (1 << 10, "KB"), (1, "B")])
+    return scaled(values, [(1e9, "GB"), (1e6, "MB"), (1e3, "KB"), (1, "B")])
 
 
 def table(corner, columns, rows):
@@ -99,6 +99,7 @@ operations = [
     ("findHundred", "Read 100 orders"),
     ("findThousand", "Read 1,000 orders"),
     ("streamThousand", "Stream 1,000 orders"),
+    ("streamHundredThousand", "Stream 100,000 orders"),
     ("insertOne", "Insert one order"),
     ("insertHundred", "Insert 100 orders"),
     ("updateOne", "Update one order"),
@@ -151,6 +152,8 @@ codecs = [
     ("circe", "mongo4cats + circe"),
 ]
 for suite, what in (("OrderCodec", "Order, ten items"), ("WireFreeCodec", "Person, seven fields")):
+    if not (results / f"{suite}.json").exists():
+        continue
     found = load(suite)
     columns = []
     for way in ("Decode", "Encode"):

@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import scala.compiletime.uninitialized
 
 import org.openjdk.jmh.annotations.*
+import org.openjdk.jmh.infra.BenchmarkParams
 import org.reactivestreams.{Publisher, Subscriber, Subscription}
 
 import cats.effect.IO
@@ -42,6 +43,7 @@ trait ClientOps:
   def findOne(id: String): Any
   def findUpTo(revision: Int, limit: Int): List[Order]
   def streamUpTo(revision: Int, limit: Int): Double
+  def streamAll(): Double
   def insertOne(order: Order): Any
   def insertMany(orders: List[Order]): Any
   def updateOne(id: String, total: Double): Any
@@ -51,7 +53,9 @@ object ClientOps:
   val Database  = "mongo4s_bench"
   val ReadFrom  = "orders"
   val WriteTo   = "inserted"
+  val LongRead  = "history"
   val Documents = 1000
+  val Many      = 100000
 
   private val Uri = "mongodb://127.0.0.1:27018"
 
@@ -92,10 +96,12 @@ object ClientOps:
       private val database = run(client.getDatabase(Database))
       private val orders   = run(database.getDirectCollection[Order](ReadFrom))
       private val inserted = run(database.getDirectCollection[Order](WriteTo))
+      private val history  = run(database.getDirectCollection[Order](LongRead))
 
       def findOne(key: String): Any                      = run(orders.find(id.equalTo(key)).first)
       def findUpTo(number: Int, limit: Int): List[Order] = run(orders.find(revision.lt(number)).limit(limit).all).toList
       def streamUpTo(number: Int, limit: Int): Double    = run(sum(orders.find(revision.lt(number)).limit(limit).stream))
+      def streamAll(): Double                            = run(sum(history.find().stream))
       def insertOne(order: Order): Any                   = run(inserted.insertOne(order))
       def insertMany(batch: List[Order]): Any            = run(inserted.insertMany(batch))
       def updateOne(key: String, value: Double): Any     = run(orders.updateOne(id.equalTo(key), total.set(value)))
@@ -117,10 +123,12 @@ object ClientOps:
       private val database = run(client.getDatabase(Database))
       private val orders   = run(database.getCollectionWithCodec[Order](ReadFrom))
       private val inserted = run(database.getCollectionWithCodec[Order](WriteTo))
+      private val history  = run(database.getCollectionWithCodec[Order](LongRead))
 
       def findOne(key: String): Any                      = run(orders.find(M4CFilter.eq("id", key)).first)
       def findUpTo(number: Int, limit: Int): List[Order] = run(orders.find(M4CFilter.lt("revision", number)).limit(limit).all).toList
       def streamUpTo(number: Int, limit: Int): Double    = run(sum(orders.find(M4CFilter.lt("revision", number)).limit(limit).stream))
+      def streamAll(): Double                            = run(sum(history.find.stream))
       def insertOne(order: Order): Any                   = run(inserted.insertOne(order))
       def insertMany(batch: List[Order]): Any            = run(inserted.insertMany(batch))
       def updateOne(key: String, value: Double): Any     = run(orders.updateOne(M4CFilter.eq("id", key), M4CUpdate.set("total", value)))
@@ -137,11 +145,16 @@ final class DriverOps(uri: String) extends ClientOps:
 
   private val orders: DriverCollection[Order]   = database.getCollection(ReadFrom, classOf[Order])
   private val inserted: DriverCollection[Order] = database.getCollection(WriteTo, classOf[Order])
+  private val history: DriverCollection[Order]  = database.getCollection(LongRead, classOf[Order])
 
   def seed(): Unit =
-    await(database.drop())(0)((n, _) => n): Unit
+    await(orders.drop())(0)((n, _) => n): Unit
     await(orders.createIndex(Indexes.ascending("id"), IndexOptions().unique(true)))(0)((n, _) => n): Unit
     await(orders.insertMany(List.tabulate(Documents)(Order.numbered).asJava))(0)((n, _) => n): Unit
+    if await(history.countDocuments())(0L)((_, found) => found.longValue) != Many.toLong
+    then
+      await(history.drop())(0)((n, _) => n): Unit
+      (0 until Many).grouped(10000).foreach(numbers => await(history.insertMany(numbers.map(Order.numbered).asJava))(0)((n, _) => n): Unit)
 
   def clearInserted(): Unit = await(inserted.drop())(0)((n, _) => n): Unit
 
@@ -149,6 +162,7 @@ final class DriverOps(uri: String) extends ClientOps:
   def findUpTo(number: Int, limit: Int): List[Order] =
     await(orders.find(Filters.lt("revision", number)).limit(limit))(List.newBuilder[Order])(_ += _).result()
   def streamUpTo(number: Int, limit: Int): Double    = await(orders.find(Filters.lt("revision", number)).limit(limit))(0.0)(_ + _.total)
+  def streamAll(): Double                            = await(history.find())(0.0)(_ + _.total)
   def insertOne(order: Order): Any                   = await(inserted.insertOne(order))(0)((n, _) => n + 1)
   def insertMany(batch: List[Order]): Any            = await(inserted.insertMany(batch.asJava))(0)((n, _) => n + 1)
   def updateOne(key: String, value: Double): Any     = await(orders.updateOne(Filters.eq("id", key), Updates.set("total", value)))(0)((n, _) => n + 1)
@@ -200,11 +214,13 @@ class ClientBenchmark:
   private var client: ClientOps = uninitialized
 
   @Setup(Level.Trial)
-  def setUp(): Unit =
+  def setUp(running: BenchmarkParams): Unit =
     plain = ClientOps.driver()
     plain.seed()
     client = ClientOps.named(stack)
     require(client.findUpTo(10, Documents).sortBy(_.total) == List.tabulate(Documents)(Order.numbered), s"$stack does not read the orders back")
+    if running.getBenchmark.endsWith("streamHundredThousand")
+    then require(client.streamAll() == Many * 249.5 + Many.toLong * (Many - 1) / 2, s"$stack does not read the long collection back")
 
   @Setup(Level.Iteration)
   def clear(): Unit = plain.clearInserted()
@@ -216,10 +232,11 @@ class ClientBenchmark:
 
   private def next(): Int = counter.getAndIncrement() % Documents
 
-  @Benchmark def findOne(): Any        = client.findOne(s"order-${next()}")
-  @Benchmark def findHundred(): Any    = client.findUpTo(10, 100)
-  @Benchmark def findThousand(): Any   = client.findUpTo(10, Documents)
-  @Benchmark def streamThousand(): Any = client.streamUpTo(10, Documents)
-  @Benchmark def insertOne(): Any      = client.insertOne(Order.numbered(next()))
-  @Benchmark def insertHundred(): Any  = client.insertMany(batch)
-  @Benchmark def updateOne(): Any      = client.updateOne(s"order-${next()}", counter.get().toDouble + 0.5)
+  @Benchmark def findOne(): Any               = client.findOne(s"order-${next()}")
+  @Benchmark def findHundred(): Any           = client.findUpTo(10, 100)
+  @Benchmark def findThousand(): Any          = client.findUpTo(10, Documents)
+  @Benchmark def streamThousand(): Any        = client.streamUpTo(10, Documents)
+  @Benchmark def streamHundredThousand(): Any = client.streamAll()
+  @Benchmark def insertOne(): Any             = client.insertOne(Order.numbered(next()))
+  @Benchmark def insertHundred(): Any         = client.insertMany(batch)
+  @Benchmark def updateOne(): Any             = client.updateOne(s"order-${next()}", counter.get().toDouble + 0.5)

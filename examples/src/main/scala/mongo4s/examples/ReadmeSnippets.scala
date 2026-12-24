@@ -1,13 +1,17 @@
 package mongo4s.examples
 
-import java.time.Instant
+import java.util.UUID
 import java.nio.file.Path
+import java.time.{Instant, LocalDate, LocalDateTime}
+
+import scala.util.Try
 
 import cats.effect.{IO, IOLocal, Resource}
 import org.bson.types.ObjectId
 import org.bson.{BsonArray, BsonBoolean, BsonDocument, BsonInt32, BsonString, BsonTimestamp}
 import com.mongodb.{ConnectionString, ExplainVerbosity, MongoClientSettings, WriteConcern}
 import com.mongodb.client.model.{Collation, TimeSeriesGranularity}
+import com.mongodb.reactivestreams.client.MongoClient as RSMongoClient
 import com.mongodb.client.model.changestream.FullDocument
 import com.mongodb.observability.micrometer.MicrometerObservabilitySettings
 import io.micrometer.observation.{Observation, ObservationRegistry, ObservationTextPublisher}
@@ -922,3 +926,72 @@ object ReadmeSnippets:
 
   def weighted(collection: MongoCollection[IO, S, Movie]): IO[String] =
     collection.createIndex(Index.text(title).text(plot).withWeight(title, 10).withDefaultLanguage("spanish"))
+
+  // --- docs/coming-from-mongo4cats.md: One collection at a time, The calls, What behaves differently, Transactions ---
+
+  object ComingFromMongo4cats:
+
+    given WireCodecConfig            = WireCodecConfig.Default.withWrappedCases(true)
+    given ScalarWireCodec[UUID]      = ScalarWireCodec.uuidAsBinary
+    given BsonEncoder[UUID]          = ScalarWireCodec.uuidAsBinary.toBsonEncoder
+    given ScalarWireCodec[LocalDate] = ScalarWireCodec.localDateAsDate()
+
+    final case class Account(_id: ObjectId, token: UUID, birthday: LocalDate, nickname: Option[String], payment: Payment) derives WireCodec
+
+    sealed trait Payment derives WireCodec
+    final case class Card(last4: String)    extends Payment
+    final case class Cash(currency: String) extends Payment
+
+    final case class Visitor(name: String, age: Int, visits: Long, nickname: Option[String], address: Address) derives WireCodec
+
+    private val name     = Field.of[Visitor](_.name)
+    private val age      = Field.of[Visitor](_.age)
+    private val visits   = Field.of[Visitor](_.visits)
+    private val nickname = Field.of[Visitor](_.nickname)
+
+    val naming = WireCodecConfig.Default.withFieldNaming(FieldNaming.overrides(Map("userID" -> "user_id"), fallback = FieldNaming.snakeCase))
+
+    val asStrings: (ScalarWireCodec[Instant], BsonEncoder[Instant]) =
+      (ScalarWireCodec.instantAsIsoString, ScalarWireCodec.instantAsIsoString.toBsonEncoder)
+
+    val dateTimes: ScalarWireCodec[LocalDateTime] =
+      ScalarWireCodec[String].iemap(text => Try(LocalDateTime.parse(text)).toEither.left.map(_.getMessage))(_.toString)
+
+    val bigInts: ScalarWireCodec[BigInt] = ScalarWireCodec[BigDecimal].iemap(_.toBigIntExact.toRight("not a whole number"))(BigDecimal(_))
+
+    def shared(driverClient: RSMongoClient): IO[MongoCollection[IO, S, Account]] =
+      for
+        client   <- MongoClient.fromClient[IO, CatsStream[IO]](driverClient)
+        db       <- client.getDatabase("myapp")
+        accounts <- db.getDirectCollection[Account]("accounts")
+      yield accounts
+
+    def undecodable(accounts: MongoCollection[IO, S, Account]) =
+      accounts.find().attempting.stream.collect { case Left(error) => error }
+
+    def calls(users: MongoCollection[IO, S, Visitor], user: Visitor, token: BsonDocument) =
+      val filter = name.equalTo("Alice") && age.gte(18) && Field.of[Visitor](_.address.city).equalTo("Riga")
+      val legacy = Field.stored[Visitor, String]("legacyName").exists
+
+      (
+        users.find(filter).sort(Sort.desc(age)).limit(10).all,
+        users.find(legacy).stream,
+        users.count(filter),
+        users.distinct(name).all,
+        users.updateOne(filter, name.set("Bob").and(visits.inc(1L)), UpdateOptions.upsert),
+        users.findOneAndUpdate(filter, nickname.set(None), FindOneAndUpdateOptions.default[Visitor].returningPrevious),
+        users.updateOne(filter, nickname.setNull),
+        users.createIndex(Index.unique(name)),
+        users.aggregateDirect[Visitor](Seq(Stage.matching(filter), Stage.sortBy(Sort.desc(age)))).all,
+        users.bulkWrite(List(WriteCommand.InsertOne(user))),
+        users.watch(),
+        users.watch(WatchOptions.resumeAfter[Visitor](token)),
+      )
+    end calls
+
+    def together(client: MongoClient[IO, S], users: MongoCollection[IO, S, Visitor], events: MongoCollection[IO, S, Account], user: Visitor, event: Account) =
+      client.withTransaction {
+        users.insertOne(user) *> events.insertOne(event)
+      }
+
+  end ComingFromMongo4cats

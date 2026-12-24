@@ -48,8 +48,8 @@ Add a runtime module and the repository module. This example uses `cats-effect`:
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "mongo4s-cats"         % "7.1.1", // mongo4s-core, the bson-direct codecs and cats-effect
-  "now.sendline" %% "mongo4s-repositories" % "7.1.1", // the CRUD repository used below
+  "now.sendline" %% "mongo4s-cats"         % "7.2.1", // mongo4s-core, the bson-direct codecs and cats-effect
+  "now.sendline" %% "mongo4s-repositories" % "7.2.1", // the CRUD repository used below
 )
 ```
 
@@ -197,6 +197,7 @@ adds codecs for `NonEmptyList` and the rest of `cats.data`. See [BSON codecs](do
 | --- | --- |
 | [Getting started](docs/getting-started.md) | installing, the quick start line by line, other runtimes and codecs |
 | [Connecting](docs/connecting.md) | settings, TLS from mounted files, health checks, concerns, timeouts, tracing |
+| [Coming from mongo4cats](docs/coming-from-mongo4cats.md) | matching the data already stored, the calls side by side, moving one collection at a time |
 | [Fields and filters](docs/fields-and-filters.md) | `Field.of`, stored paths, every filter operator, geospatial queries |
 | [Updates and writes](docs/updates.md) | update operators, array elements, write options, bulk writes, write results |
 | [Queries](docs/queries.md) | `find`, projections, partial reads with `selectAs`, `explain`, reading past bad documents |
@@ -221,7 +222,7 @@ combination. Other documents: [CHANGELOG.md](CHANGELOG.md), [COMPATIBILITY.md](C
 Published for `Scala 3.9 LTS` under `now.sendline`:
 
 ```scala
-"now.sendline" %% "mongo4s-<module>" % "7.1.1"
+"now.sendline" %% "mongo4s-<module>" % "7.2.1"
 ```
 
 | | Module | Notes |
@@ -289,9 +290,9 @@ Reading 1,000 orders from MongoDB on cats-effect, time and memory for one read, 
 | | Time | Memory |
 | --- | ---: | ---: |
 | Plain Java driver, a codec written by hand | 2.9 ms | 5.6 MB |
-| **`mongo4s`** | **3.1 ms** | **7.2 MB** |
-| mongo4cats + circe | 8.9 ms | 46.9 MB |
-| mongo4cats + zio-json | 9.7 ms | 34.7 MB |
+| **`mongo4s`** | **2.9 ms** | **6.4 MB** |
+| mongo4cats + circe | 9.2 ms | 46.8 MB |
+| mongo4cats + zio-json | 9.9 ms | 34.7 MB |
 
 On a single document the clients are close, because most of the time is the round trip to the server.
 [BENCHMARKS.md](BENCHMARKS.md) has the other operations, ZIO, [seven codecs](BENCHMARKS.md#codecs) side by side, the
@@ -316,7 +317,7 @@ Each of those, the failure that motivated it, the sharp edges accepted along the
   official Java driver, for `cats-effect` with `FS2` and for `ZIO`, and it runs on Scala 2.12 and 2.13 as well as
   Scala 3. If you are not on Scala 3, use it. `mongo4s` adds `Kyo` and `rapid`, an AST-free codec path,
   counters and leases, and an in-memory `FakeMongoCollection` for unit tests where `mongo4cats` starts an embedded
-  MongoDB.
+  MongoDB. The guide [Coming from mongo4cats](docs/coming-from-mongo4cats.md) shows how to move.
 - **[ReactiveMongo](https://github.com/ReactiveMongo/ReactiveMongo)** is its own non-blocking driver, built on
   `Future`, with a Play module. `mongo4s` wraps the official driver instead, so a new server feature arrives with the
   driver.
@@ -332,10 +333,11 @@ Using mongo4s in production? Open a pull request adding your company to this lis
 
 ## Contributing
 
-Bug reports and PRs are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build the project,
-run its tests, and where to make changes for common kinds of contributions. This project follows the
-[Contributor Covenant](CODE_OF_CONDUCT.md); please report security issues per [SECURITY.md](SECURITY.md)
-rather than in a public issue.
+Questions and ideas go to [Discussions](https://github.com/Sendline-now/mongo4s/discussions), bugs to
+[Issues](https://github.com/Sendline-now/mongo4s/issues). PRs are welcome. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for how to build the project, run its tests, and where to make changes for
+common kinds of contributions. This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md); please
+report security issues per [SECURITY.md](SECURITY.md) rather than in a public issue.
 
 ## License
 

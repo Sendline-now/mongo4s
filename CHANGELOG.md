@@ -8,6 +8,50 @@ Notable changes per release. Breaking changes and how to migrate are in
 This file starts at `2.0.0`. `1.0.0` was released without one, and `1.1.0` was never published — its changes are
 part of `2.0.0` below.
 
+## 7.2.1
+
+A patch release. Binary compatible with `7.0.0`, `7.1.0`, `7.1.1` and `7.2.0`, checked by MiMa.
+
+### Changed
+
+- **A derived `WireCodec` reads a case class faster and allocates less.** It looked each field of a document up by
+  name in a `Map`, which allocated an `Option` for every field. It now expects the fields in the order it writes them
+  and compares one name; a document with another order, or with fields the class does not have, goes through a table
+  that allocates nothing. Reading an order of twelve fields and ten items takes 1.96 µs and 6.57 KB, where it took
+  2.10 µs and 7.45 KB: the time of a codec written by hand for that class. Reading 1,000 orders from the server takes
+  2.9 ms and 6.4 MB in the [benchmarks](BENCHMARKS.md), where it took 3.6 ms and 7.2 MB.
+- **`find(...).first` makes the driver's own single-document read**, a find that asks for one batch of one document;
+  so does `first` after `selecting` or `selectAs`. They asked for a cursor limited to one document, which the driver
+  takes about 30 µs longer to finish. Reading one order by id takes 0.15 ms on `rapid`, 0.17 ms on `zio` and 0.19 ms
+  on `cats`, where it took 0.22, 0.24 and 0.21 ms; the plain driver takes 0.15 ms. A tailable cursor is read as
+  before, since the server does not take a single batch from one.
+
+### Dependencies
+
+- `micrometer-observation` `1.18.1` in the examples and the integration tests. No published module depends on it.
+
+## 7.2.0
+
+Binary compatible with `7.0.0`, `7.1.0` and `7.1.1`, checked by MiMa.
+
+### Changed
+
+- **A long streaming read makes far fewer round trips.** The driver fetches as many documents per round trip as the
+  stream asks it for, and a stream asked for 256 at a time: 79 round trips for 20,000 documents. It now asks for 256
+  first and for twice as many each time the last lot was read, up to 4,096, which is 8 round trips for the same
+  20,000. A stream read for its first documents still costs one batch of 256. Up to 4,096 documents now wait
+  between the driver and a stream that is read to the end, where 256 did. `RsBridgeConfig.default.withBufferSize(256)`
+  brings the fixed size back. Change streams and tailable cursors are unchanged. A stream of 100,000 orders takes
+  270 ms in the [benchmarks](BENCHMARKS.md), next to 251 ms for the plain Java driver.
+- On `zio`, a stream that is read for its first documents fetches one batch. It fetched two.
+- On `rapid`, a stream and `all` ask for whole buffers. They asked for one document each time one was read, and the
+  driver answered with batches of uneven size, 23 to 233 documents where the buffer was 256.
+
+### Added
+
+- `RsBridgeConfig.maxBufferSize`, 4,096 by default, and `withBufferSize(n, growingTo = m)` to set both ends.
+  `withBufferSize(n)` holds a stream to `n` documents at a time, as it did.
+
 ## 7.1.1
 
 A patch release. Binary compatible with `7.0.0` and `7.1.0`, checked by MiMa.
