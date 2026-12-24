@@ -66,7 +66,7 @@ private[mongo4s] final class MongoDatabaseImpl[F[*], S[*]](
       case Some(s) => underlying.listCollectionNames(s)
       case None    => underlying.listCollectionNames()
 
-    rs.stream(publisher)
+    rs.stream(TransactionScope.within(publisher))
   end listCollectionNames
 
   def listCollections(using session: Option[ClientSession])(using Streamable[S, BsonDocument]): S[BsonDocument] =
@@ -74,7 +74,7 @@ private[mongo4s] final class MongoDatabaseImpl[F[*], S[*]](
       case Some(s) => underlying.listCollections(s, classOf[BsonDocument])
       case None    => underlying.listCollections(classOf[BsonDocument])
 
-    rs.stream(publisher)
+    rs.stream(TransactionScope.within(publisher))
   end listCollections
 
   def createCollection(name: String, options: CreateCollectionOptions)(using
@@ -87,7 +87,7 @@ private[mongo4s] final class MongoDatabaseImpl[F[*], S[*]](
         case Some(s) => underlying.createCollection(s, name, driverOptions)
         case None    => underlying.createCollection(name, driverOptions)
 
-      rs.unit(publisher)
+      rs.unit(TransactionScope.within(publisher))
     }
 
   override def createView[A](viewName: String, on: MongoCollection[F, S, A], pipeline: Seq[Stage[A]], collation: Option[Collation])(using
@@ -105,7 +105,7 @@ private[mongo4s] final class MongoDatabaseImpl[F[*], S[*]](
         case Some(s) => underlying.createView(s, viewName, source.getCollectionName, stages, options)
         case None    => underlying.createView(viewName, source.getCollectionName, stages, options)
 
-      rs.unit(publisher)
+      rs.unit(TransactionScope.within(publisher))
     }
 
   override def aggregate[B](pipeline: Seq[Stage[?]], naming: FieldNaming)(using
@@ -129,7 +129,7 @@ private[mongo4s] final class MongoDatabaseImpl[F[*], S[*]](
         case Some(s) => underlying.runCommand(s, command, classOf[BsonDocument])
         case None    => underlying.runCommand(command, classOf[BsonDocument])
 
-      rs.one(publisher)
+      rs.one(TransactionScope.within(publisher))
     }
 
   def drop(using session: Option[ClientSession]): F[Unit] =
@@ -138,7 +138,7 @@ private[mongo4s] final class MongoDatabaseImpl[F[*], S[*]](
         case Some(s) => underlying.drop(s)
         case None    => underlying.drop()
 
-      rs.unit(publisher)
+      rs.unit(TransactionScope.within(publisher))
     }
 
   def dropCollection(collectionName: String)(using
@@ -151,7 +151,7 @@ private[mongo4s] final class MongoDatabaseImpl[F[*], S[*]](
         case Some(s) => collection.drop(s)
         case None    => collection.drop()
 
-      rs.unit(publisher)
+      rs.unit(TransactionScope.within(publisher))
     }
 
   def watch(options: WatchOptions[BsonDocument])(using

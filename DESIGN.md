@@ -747,6 +747,17 @@ It commits on success and rolls back on failure **and on cancellation**. The can
 sees success and failure only, so a cancelled `rapid` transaction is not rolled back. A rollback that itself fails is attached as a suppressed exception
 rather than replacing the original error.
 
+**A rollback waits for the operation it interrupts.** Canceling a fiber does not stop a command: the driver finishes it
+whatever the subscriber does. Up to 7.2.1 the rollback was asked for right away, with that command still queued for a
+connection or on the wire, and the driver allows one command at a time in a session. It refused the rollback with an
+assertion that never reached anyone, and a write encoded after the session was closed or reset went out without its
+transaction. Of 4,000 transfers canceled at a random moment, about a dozen wrote half of themselves outside the transaction.
+`withTransaction` now opens a `TransactionScope` for the session, and every operation given that session passes through
+a `ScopedPublisher`: it counts itself in, and counts itself out when the driver is done with it rather than when the
+reader is. A canceled read asks for nothing more and closes its cursor after the batch on its way. The rollback first
+closes the scope to newcomers, then waits for it to empty. The wait has a limit of 10 seconds, so that canceling a
+transaction on a dead connection still ends.
+
 **Retries follow the driver, including which failure means what.** A `TransientTransactionError` says nothing was
 committed, so the whole transaction is restarted — body and all. An `UnknownTransactionCommitResult` says the commit
 may already have landed, so repeating the body could double the write; only the commit is asked again. Treating the

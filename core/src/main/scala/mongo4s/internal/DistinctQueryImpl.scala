@@ -40,7 +40,9 @@ private[mongo4s] final class DistinctQueryImpl[F[*], S[*], A](
 
   private def publisher: Publisher[A] = DecodingPublisher(values, decoder.decode)
 
-  private def values: DistinctPublisher[BsonValue] =
+  private def values: Publisher[BsonValue] = TransactionScope.within(configured)(using session)
+
+  private def configured: DistinctPublisher[BsonValue] =
     val base: DistinctPublisher[BsonValue] = session match
       case Some(s) => collection.distinct(s, field, filter.toBson(naming), classOf[BsonValue])
       case None    => collection.distinct(field, filter.toBson(naming), classOf[BsonValue])
@@ -54,7 +56,7 @@ private[mongo4s] final class DistinctQueryImpl[F[*], S[*], A](
     options.comment.foreach(value => distinct = distinct.comment(value))
 
     distinct
-  end values
+  end configured
 
   private def copy(options: QueryOptions): DistinctQueryImpl[F, S, A] =
     DistinctQueryImpl(

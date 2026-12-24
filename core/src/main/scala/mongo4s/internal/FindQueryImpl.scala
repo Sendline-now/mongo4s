@@ -47,14 +47,14 @@ private[mongo4s] final class FindQueryImpl[F[*], S[*], A](
   def noCursorTimeout: FindQuery[F, S, A]                        = copy(options = options.withNoCursorTimeout)
 
   def explain(verbosity: ExplainVerbosity): F[BsonDocument] =
-    rs.one(found(documents, limit).explain(classOf[BsonDocument], verbosity))
+    rs.one(within(found(documents, limit).explain(classOf[BsonDocument], verbosity)))
 
   def first: F[Option[A]]                  = rs.option(if options.tailable then publisher(Some(1)) else single)
   def all: F[List[A]]                      = rs.list(publisher(limit))
   def stream(using Streamable[S, A]): S[A] = streamed(publisher(limit))
 
   def selecting[B](selected: Projection[A], decoder: FieldNaming => BsonDocumentDecoder[B]): SelectQuery[F, S, B] =
-    SelectQueryImpl(found(documents, _, selected), limit, decoder(naming), options.tailable)
+    SelectQueryImpl(found(documents, _, selected), limit, decoder(naming), options.tailable)(using session)
 
   private def streamed[B](publisher: => Publisher[B])(using Streamable[S, B]): S[B] =
     if options.tailable
@@ -67,15 +67,17 @@ private[mongo4s] final class FindQueryImpl[F[*], S[*], A](
   end attempting
 
   private def publisher(effectiveLimit: Option[Int]): Publisher[A] = typed match
-    case Some(collection) => found(collection, effectiveLimit)
-    case None             => DecodingPublisher(found(documents, effectiveLimit), codec.decodeDocument)
+    case Some(collection) => within(found(collection, effectiveLimit))
+    case None             => DecodingPublisher(within(found(documents, effectiveLimit)), codec.decodeDocument)
 
   private def single: Publisher[A] = typed match
-    case Some(collection) => found(collection, Some(1)).first()
-    case None             => DecodingPublisher(found(documents, Some(1)).first(), codec.decodeDocument)
+    case Some(collection) => within(found(collection, Some(1)).first())
+    case None             => DecodingPublisher(within(found(documents, Some(1)).first()), codec.decodeDocument)
 
   private def attemptingPublisher(effectiveLimit: Option[Int]): Publisher[DecodeResult[A]] =
-    AttemptingPublisher(found(documents, effectiveLimit), codec.decodeDocument)
+    AttemptingPublisher(within(found(documents, effectiveLimit)), codec.decodeDocument)
+
+  private def within[T](publisher: Publisher[T]): Publisher[T] = TransactionScope.within(publisher)(using session)
 
   private def found[T](collection: RSMongoCollection[T], effectiveLimit: Option[Int], selected: Projection[A] = projection): FindPublisher[T] =
     val base = session match

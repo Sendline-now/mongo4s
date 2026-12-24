@@ -40,7 +40,7 @@ private[mongo4s] final class AggregateQueryImpl[F[*], S[*], A](
   def commandOption(name: String, value: BsonValue): AggregateQuery[F, S, A] = copy(options.withCommandOption(name, value))
 
   def explain(verbosity: ExplainVerbosity): F[BsonDocument] =
-    rs.one(aggregated(documents, limited = false).explain(classOf[BsonDocument], verbosity))
+    rs.one(within(aggregated(documents, limited = false).explain(classOf[BsonDocument], verbosity)))
 
   def first: F[Option[A]]                  = rs.option(publisher(limited = true))
   def all: F[List[A]]                      = rs.list(publisher(limited = false))
@@ -48,14 +48,16 @@ private[mongo4s] final class AggregateQueryImpl[F[*], S[*], A](
 
   def attempting: DecodeAttempts[F, S, A] = new DecodeAttempts[F, S, A]:
     def all: F[List[DecodeResult[A]]] =
-      rs.list(AttemptingPublisher(aggregated(documents, limited = false), decoder.decodeDocument))
+      rs.list(AttemptingPublisher(within(aggregated(documents, limited = false)), decoder.decodeDocument))
 
     def stream(using Streamable[S, DecodeResult[A]]): S[DecodeResult[A]] =
-      rs.stream(AttemptingPublisher(aggregated(documents, limited = false), decoder.decodeDocument))
+      rs.stream(AttemptingPublisher(within(aggregated(documents, limited = false)), decoder.decodeDocument))
 
   private def publisher(limited: Boolean): Publisher[A] = typed match
-    case Some(source) => aggregated(source, limited)
-    case None         => DecodingPublisher(aggregated(documents, limited), decoder.decodeDocument)
+    case Some(source) => within(aggregated(source, limited))
+    case None         => DecodingPublisher(within(aggregated(documents, limited)), decoder.decodeDocument)
+
+  private def within[T](publisher: Publisher[T]): Publisher[T] = TransactionScope.within(publisher)(using session)
 
   private def aggregated[T](source: AggregateQueryImpl.Source[T], limited: Boolean): AggregatePublisher[T] =
     var aggregate = source(session, AggregateQueryImpl.render(pipeline, naming, limited).asJava)
