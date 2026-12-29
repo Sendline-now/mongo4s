@@ -9,7 +9,7 @@ object Dependencies {
     val mongo = "5.17.0"
 
     val cats              = "2.13.0"
-    val catsEffect3       = "3.7.1"
+    val catsEffect3       = "3.7.2"
     val catsEffectTesting = "1.8.0"
     val fs2               = "3.16.0"
 
