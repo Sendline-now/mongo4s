@@ -22,6 +22,10 @@ part of `2.0.0` below.
   `RsBridgeConfig.timeout`. Affects `cats`, `zio` and `kyo`; a canceled transaction on `rapid` is still left to the
   server's timeout.
 
+### Dependencies
+
+- `cats-effect` `3.7.2`. The build uses sbt `2.1.4`.
+
 ## 7.2.1
 
 A patch release. Binary compatible with `7.0.0`, `7.1.0`, `7.1.1` and `7.2.0`, checked by MiMa.
