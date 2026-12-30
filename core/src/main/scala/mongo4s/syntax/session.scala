@@ -36,10 +36,12 @@ trait session:
         }
 
       def commit(until: Option[FiniteDuration]): F[Unit] =
-        F.handleErrorWith(MongoSession.commitTransaction[F, S](session)) { error =>
-          if MongoSession.hasErrorLabel(error, MongoException.UNKNOWN_TRANSACTION_COMMIT_RESULT_LABEL) && !MongoSession.exceededMaxTime(error)
-          then orRaise(error, until, Duration.Zero)(commit(until))
-          else F.raiseError(error)
+        F.tailRecM(()) { _ =>
+          F.handleErrorWith(F.map(MongoSession.commitTransaction[F, S](session))(_ => Right(()): Either[Unit, Unit])) { error =>
+            if MongoSession.hasErrorLabel(error, MongoException.UNKNOWN_TRANSACTION_COMMIT_RESULT_LABEL) && !MongoSession.exceededMaxTime(error)
+            then orRaise(error, until, Duration.Zero)(F.pure(Left(())))
+            else F.raiseError(error)
+          }
         }
 
       def attempt(until: Option[FiniteDuration]): F[A] =

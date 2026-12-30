@@ -8,6 +8,17 @@ Notable changes per release. Breaking changes and how to migrate are in
 This file starts at `2.0.0`. `1.0.0` was released without one, and `1.1.0` was never published — its changes are
 part of `2.0.0` below.
 
+## 8.0.1 — 2026-12-31
+
+Binary compatible with `8.0.0`.
+
+### Fixed
+
+- **`Leases.hold` on `ox` grew the stack with every renewal**, so a job that held its lease long enough could end with a
+  `StackOverflowError`. The renewals now run in a loop. The other runtimes were not affected.
+- On `ox`, writing a long list through a repository in many batches, and repeating a commit whose result is unknown, no
+  longer grow the stack either.
+
 ## 8.0.0 — 2026-12-31
 
 Not binary compatible with `7.x`. Most code only needs to be recompiled:

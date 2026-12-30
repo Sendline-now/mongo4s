@@ -231,12 +231,11 @@ open class BaseMongoRepository[F[*], S[*], E, K](
     F.suspend {
       val chunks = values.grouped(batchSize)
 
-      def step(done: List[List[B]]): F[List[B]] =
+      F.tailRecM(List.empty[List[B]]) { done =>
         if chunks.hasNext
-        then F.flatMap(f(chunks.next()))(next => step(next :: done))
-        else F.pure(done.reverse.flatten)
-
-      step(Nil)
+        then F.map(f(chunks.next()))(next => Left(next :: done))
+        else F.pure(Right(done.reverse.flatten))
+      }
     }
 
   protected def batchedList[A, B](values: List[A])(f: List[A] => F[B]): F[List[B]] =
@@ -246,7 +245,7 @@ open class BaseMongoRepository[F[*], S[*], E, K](
     F.suspend {
       val chunks = values.grouped(batchSize)
 
-      def step(offset: Int, done: BulkWriteResult): F[BulkWriteResult] =
+      F.tailRecM((0, BulkWriteResult.none)) { (offset, done) =>
         if chunks.hasNext
         then
           val chunk   = chunks.next()
@@ -256,12 +255,11 @@ open class BaseMongoRepository[F[*], S[*], E, K](
               case _                                  => F.raiseError(error)
           }
 
-          F.flatMap(written) { result =>
-            step(offset + chunk.size, BulkWriteResult.combine(List(done, result.shiftUpsertedIds(offset))))
+          F.map(written) { result =>
+            Left((offset + chunk.size, BulkWriteResult.combine(List(done, result.shiftUpsertedIds(offset)))))
           }
-        else F.pure(done)
-
-      step(0, BulkWriteResult.none)
+        else F.pure(Right(done))
+      }
     }
   end batchedResults
 

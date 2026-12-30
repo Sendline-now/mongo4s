@@ -47,8 +47,8 @@ Add a runtime module and the repository module. This example uses `cats-effect`:
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "mongo4s-cats"         % "8.0.0", // mongo4s-core, the bson-direct codecs and cats-effect
-  "now.sendline" %% "mongo4s-repositories" % "8.0.0", // the CRUD repository used below
+  "now.sendline" %% "mongo4s-cats"         % "8.0.1", // mongo4s-core, the bson-direct codecs and cats-effect
+  "now.sendline" %% "mongo4s-repositories" % "8.0.1", // the CRUD repository used below
 )
 ```
 
@@ -223,7 +223,7 @@ combination. Other documents: [CHANGELOG.md](CHANGELOG.md), [COMPATIBILITY.md](C
 Published for `Scala 3.9 LTS` under `now.sendline`:
 
 ```scala
-"now.sendline" %% "mongo4s-<module>" % "8.0.0"
+"now.sendline" %% "mongo4s-<module>" % "8.0.1"
 ```
 
 | | Module | Notes |

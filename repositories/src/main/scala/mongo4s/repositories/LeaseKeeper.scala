@@ -8,6 +8,7 @@ import scala.concurrent.duration.{Duration, FiniteDuration}
 import mongo4s.Effect
 
 private[repositories] final class LeaseKeeper[F[*]](leases: Leases[F], ttl: FiniteDuration, onReleaseFailure: Throwable => F[Unit])(using F: Effect[F]):
+  import LeaseKeeper.Held
 
   private val term  = FiniteDuration(ttl.toMillis, TimeUnit.MILLISECONDS)
   private val pause = term / LeaseKeeper.RenewalsPerTtl
@@ -28,7 +29,7 @@ private[repositories] final class LeaseKeeper[F[*]](leases: Leases[F], ttl: Fini
   private def running[A](lease: Lease, asked: FiniteDuration)(job: Lease => F[A]): F[A] =
     F.suspend {
       val finished = AtomicBoolean(false)
-      val raced    = F.race(starting(lease, asked)(job), keeping(lease, finished, asked, None))
+      val raced    = F.race(starting(lease, asked)(job), keeping(lease, finished, asked))
 
       F.flatMap(F.guarantee(raced)(F.delay(finished.set(true)))) {
         case Left(result) => F.pure(result)
@@ -43,35 +44,39 @@ private[repositories] final class LeaseKeeper[F[*]](leases: Leases[F], ttl: Fini
       else F.raiseError(LeaseLost(lease, None))
     }
 
-  private def keeping(lease: Lease, finished: AtomicBoolean, confirmed: FiniteDuration, failure: Option[Throwable]): F[LeaseLost] =
-    whileValid(lease, confirmed, failure) { (_, left) =>
-      F.flatMap(F.sleep(pause.min(left))) { _ =>
-        if finished.get
-        then F.pure(LeaseLost(lease, failure))
-        else renewing(lease, finished, confirmed, failure)
+  private def keeping(lease: Lease, finished: AtomicBoolean, asked: FiniteDuration): F[LeaseLost] =
+    F.tailRecM(Held(asked, None)) { held =>
+      whileValid(lease, held) { (_, left) =>
+        F.flatMap(F.sleep(pause.min(left))) { _ =>
+          if finished.get
+          then F.pure(Right(LeaseLost(lease, held.failure)))
+          else renewing(lease, held)
+        }
       }
     }
 
-  private def renewing(lease: Lease, finished: AtomicBoolean, confirmed: FiniteDuration, failure: Option[Throwable]): F[LeaseLost] =
-    whileValid(lease, confirmed, failure) { (asked, left) =>
-      F.flatMap(F.race(F.attempt(leases.renew(lease, ttl)), F.sleep(left))) {
-        case Left(Right(Some(_))) => keeping(lease, finished, asked, None)
-        case Left(Right(None))    => F.pure(LeaseLost(lease, None))
-        case Left(Left(error))    => keeping(lease, finished, confirmed, Some(error))
-        case Right(_)             => F.pure(LeaseLost(lease, failure))
+  private def renewing(lease: Lease, held: Held): F[Either[Held, LeaseLost]] =
+    whileValid(lease, held) { (asked, left) =>
+      F.map(F.race(F.attempt(leases.renew(lease, ttl)), F.sleep(left))) {
+        case Left(Right(Some(_))) => Left(Held(asked, None))
+        case Left(Right(None))    => Right(LeaseLost(lease, None))
+        case Left(Left(error))    => Left(held.copy(failure = Some(error)))
+        case Right(_)             => Right(LeaseLost(lease, held.failure))
       }
     }
 
-  private def whileValid(lease: Lease, confirmed: FiniteDuration, failure: Option[Throwable])(
-      continue: (FiniteDuration, FiniteDuration) => F[LeaseLost]
-  ): F[LeaseLost] =
+  private def whileValid(lease: Lease, held: Held)(
+      continue: (FiniteDuration, FiniteDuration) => F[Either[Held, LeaseLost]]
+  ): F[Either[Held, LeaseLost]] =
     F.flatMap(F.monotonic) { now =>
-      val left = confirmed + term - now
+      val left = held.confirmed + term - now
 
       if left > Duration.Zero
       then continue(now, left)
-      else F.pure(LeaseLost(lease, failure))
+      else F.pure(Right(LeaseLost(lease, held.failure)))
     }
 
 private[repositories] object LeaseKeeper:
   val RenewalsPerTtl: Long = 3L
+
+  private final case class Held(confirmed: FiniteDuration, failure: Option[Throwable])
