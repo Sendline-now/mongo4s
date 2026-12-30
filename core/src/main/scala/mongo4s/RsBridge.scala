@@ -2,6 +2,8 @@ package mongo4s
 
 import org.reactivestreams.Publisher
 
+import mongo4s.internal.PublisherBridge
+
 trait RsBridge[F[*], S[*]]:
   def one[A](publisher: => Publisher[A]): F[A]
   def option[A](publisher: => Publisher[A]): F[Option[A]]
@@ -18,3 +20,5 @@ trait RsBridge[F[*], S[*]]:
 
 object RsBridge:
   inline def apply[F[*], S[*]](using instance: RsBridge[F, S]): instance.type = instance
+
+  given publisherBridge: [F[*], S[*]] => (Effect[F], bridge4s.streams.StreamBridge[F, S], RsBridgeConfig) => RsBridge[F, S] = PublisherBridge[F, S]

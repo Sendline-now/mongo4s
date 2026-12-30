@@ -1,5 +1,6 @@
 package mongo4s.repositories
 
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
 
@@ -15,6 +16,9 @@ import scala.concurrent.duration.given
 
 object LeaseHoldBackendSpec:
 
+  def steadyLeases[F[*]](using Effect[F]): FakeLeases[F] =
+    FakeLeases.withClock[F](() => Instant.ofEpochSecond(0, System.nanoTime()))
+
   final class Renewing[F[*]](leases: Leases[F], outcome: (Lease, FiniteDuration) => F[Option[Lease]]) extends Leases[F]:
     val renewals = AtomicInteger(0)
 
@@ -27,7 +31,7 @@ object LeaseHoldBackendSpec:
       outcome(lease, ttl)
 
 trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
-  import LeaseHoldBackendSpec.Renewing
+  import LeaseHoldBackendSpec.{Renewing, steadyLeases}
 
   protected def effectInstance: Effect[F]
 
@@ -46,14 +50,14 @@ trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
 
   "holding a lease" should {
     "give the job its lease, return what it returned, and free the lease" in {
-      val leases = FakeLeases[F]()
+      val leases = steadyLeases[F]
 
       run(leases.hold("digest", "pod-a", 30.seconds)(lease => F.pure((lease.owner, lease.token)))) shouldBe Some(("pod-a", 1L))
       run(leases.current("digest")) shouldBe None
     }
 
     "run nothing while somebody else holds it" in {
-      val leases = FakeLeases[F]()
+      val leases = steadyLeases[F]
       val ran    = AtomicBoolean(false)
       run(leases.acquire("digest", "pod-b", 30.seconds)): Unit
 
@@ -63,7 +67,7 @@ trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
     }
 
     "not start the job when the answer to acquire comes after the ttl" in {
-      val fake = FakeLeases[F]()
+      val fake = steadyLeases[F]
       val late = new Leases[F]:
         def renew(lease: Lease, ttl: FiniteDuration): F[Option[Lease]] = fake.renew(lease, ttl)
         def release(lease: Lease): F[Boolean]                          = fake.release(lease)
@@ -83,7 +87,7 @@ trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
     }
 
     "report a release that fails, and still return what the job returned" in {
-      val fake     = FakeLeases[F]()
+      val fake     = steadyLeases[F]
       val network  = RuntimeException("network")
       val reported = AtomicReference(List.empty[Throwable])
       val leases   = new Leases[F]:
@@ -100,14 +104,14 @@ trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
     }
 
     "keep the lease for a job that outlasts its ttl" in {
-      val leases = FakeLeases[F]()
+      val leases = steadyLeases[F]
       val job    = F.flatMap(F.sleep(4.seconds))(_ => leases.acquire("digest", "pod-b", 1.second))
 
       run(leases.hold("digest", "pod-a", 3.seconds)(_ => job)) shouldBe Some(None)
     }
 
     "free the lease and raise the job's own error when the job fails" in {
-      val leases = FakeLeases[F]()
+      val leases = steadyLeases[F]
       val boom   = RuntimeException("job")
 
       run(F.attempt(leases.hold("digest", "pod-a", 30.seconds)(_ => F.raiseError[Int](boom)))) shouldBe Left(boom)
@@ -116,7 +120,7 @@ trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
     }
 
     "stop the job with LeaseLost once the lease is somebody else's" in {
-      val leases   = Renewing[F](FakeLeases[F](), (_, _) => F.pure(None))
+      val leases   = Renewing[F](steadyLeases[F], (_, _) => F.pure(None))
       val finished = AtomicBoolean(false)
 
       val held = run(F.attempt(leases.hold("digest", "pod-a", 300.millis)(_ => finishing(3.seconds, finished))))
@@ -127,7 +131,7 @@ trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
     }
 
     "outlive a renewal that fails, as long as a later one succeeds in time" in {
-      val fake                                                          = FakeLeases[F]()
+      val fake                                                          = steadyLeases[F]
       val failures                                                      = AtomicInteger(0)
       lazy val leases                                                   = Renewing[F](fake, renewing)
       def renewing(lease: Lease, ttl: FiniteDuration): F[Option[Lease]] =
@@ -141,7 +145,7 @@ trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
 
     "stop the job when renewals keep failing until the lease runs out, with the failure as the cause" in {
       val network = RuntimeException("network")
-      val leases  = Renewing[F](FakeLeases[F](), (_, _) => F.raiseError(network))
+      val leases  = Renewing[F](steadyLeases[F], (_, _) => F.raiseError(network))
 
       val held = run(F.attempt(leases.hold("digest", "pod-a", 300.millis)(_ => F.sleep(20.seconds))))
 
@@ -149,7 +153,7 @@ trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
     }
 
     "not wait for a renewal that hangs past the end of the lease" in {
-      val leases = Renewing[F](FakeLeases[F](), (_, _) => F.map(F.sleep(20.seconds))(_ => None))
+      val leases = Renewing[F](steadyLeases[F], (_, _) => F.map(F.sleep(20.seconds))(_ => None))
 
       val (held, took) =
         run(F.flatMap(F.monotonic) { start =>
@@ -163,7 +167,7 @@ trait LeaseHoldBackendSpec[F[*]] extends AnyWordSpec, Matchers:
     }
 
     "stop the job, stop renewing and free the lease when it is stopped from outside" in {
-      val fake     = FakeLeases[F]()
+      val fake     = steadyLeases[F]
       val leases   = Renewing[F](fake, fake.renew)
       val finished = AtomicBoolean(false)
 

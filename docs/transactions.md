@@ -43,7 +43,8 @@ The two shapes differ by one `using` clause. If you prefer passing a value, open
 
 **2. A call built before the transaction and only run inside it.** A call takes its session when it is written, not
 when it runs. `val write = users.insertOne(user)` outside the block commits on its own even when `write` runs inside
-it. Write the call inside the body, or build it in a function that takes the session.
+it. Write the call inside the body, or build it in a function that takes the session. On `ox` such a `val` has already
+written by the time the block starts.
 
 **3. A transaction does not nest.**
 
@@ -56,17 +57,8 @@ it. Write the call inside the body, or build it in a function that takes the ses
 
 ## Commit, rollback and cancellation
 
-`withTransaction` commits on success and rolls back on failure **and on cancellation**. `Effect[F]` has a
-`guaranteeCase` that sees how the action ended, so an interrupted transaction does not stay on the server until it
-is reaped.
-
-| Runtime | On cancellation |
-| --- | --- |
-| `cats`, `zio`, `kyo` | the transaction is rolled back, and the session is closed even when the interrupt lands as it is being started |
-| `rapid` | the transaction is left to the server's timeout |
-
-The `rapid` backend builds `guaranteeCase` from `attempt`, which sees success and failure only. An interrupt reaches a
-`rapid` fiber at once from JDK 21 on; before that only a sleeping one notices it.
+`withTransaction` commits on success and rolls back on failure **and on cancellation**, on every runtime. The session is
+closed even when the interrupt lands as it is being started.
 
 The rollback waits for an operation of the transaction that is still running, because the driver cannot run two at a
 time in one session. So canceling a transaction takes as long as its current operation, but no more than 10 seconds:

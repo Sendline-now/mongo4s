@@ -17,7 +17,7 @@ object ReadmeReferencesSpec:
     "DeleteOptions"            -> "core/src/main/scala/mongo4s/operations/DeleteOptions.scala",
     "DensifyBounds"            -> "core/src/main/scala/mongo4s/operations/DensifyRange.scala",
     "DensifyRange"             -> "core/src/main/scala/mongo4s/operations/DensifyRange.scala",
-    "Effect"                   -> "core/src/main/scala/mongo4s/Effect.scala",
+    "Effect"                   -> "core/src/main/scala/mongo4s/runtime.scala",
     "EstimatedCountOptions"    -> "core/src/main/scala/mongo4s/operations/EstimatedCountOptions.scala",
     "ExplainSummary"           -> "core/src/main/scala/mongo4s/results/ExplainSummary.scala",
     "Field"                    -> "core/src/main/scala/mongo4s/Field.scala",
@@ -83,6 +83,10 @@ object ReadmeReferencesSpec:
     "Window"                   -> "core/src/main/scala/mongo4s/operations/Window.scala",
   )
 
+  /** Members that come from a trait of bridge4s, which has no source here. */
+  val inherited: Map[String, Set[String]] =
+    Map("Effect" -> classOf[bridge4s.AsyncEffect[?]].getMethods.map(_.getName).toSet)
+
   /** Names of mongo4cats, which the guide for moving from it sets beside the names of this library. */
   val ofMongo4cats: Set[String] = Set("Filter.eq", "Filter.gte")
 
@@ -93,7 +97,7 @@ object ReadmeReferencesSpec:
     Path.of("README.md") :: Option(Path.of("docs").toFile.listFiles).toList.flatten.map(_.toPath).filter(_.toString.endsWith(".md")).sortBy(_.toString)
 
 final class ReadmeReferencesSpec extends AnyWordSpec, Matchers:
-  import ReadmeReferencesSpec.{documents, fromMongo4cats, known, ofMongo4cats}
+  import ReadmeReferencesSpec.{documents, fromMongo4cats, inherited, known, ofMongo4cats}
 
   private val fence     = "```scala"
   private val reference = raw"\b([A-Z][A-Za-z0-9]*)\.([a-z][A-Za-z0-9]*)".r
@@ -125,7 +129,7 @@ final class ReadmeReferencesSpec extends AnyWordSpec, Matchers:
       snippet  <- snippets
       m        <- reference.findAllMatchIn(snippet).toList
       source   <- known.get(m.group(1)).toList
-      available = members(source)
+      available = members(source) ++ inherited.getOrElse(m.group(1), Set.empty)
       if !available.contains(m.group(2))
     yield s"${m.group(1)}.${m.group(2)}").distinct
 

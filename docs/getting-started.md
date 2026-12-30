@@ -10,16 +10,17 @@ Pick one runtime module and add the repository module if you want the CRUD layer
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "mongo4s-cats"         % "7.2.1", // or mongo4s-zio, mongo4s-kyo, mongo4s-rapid
-  "now.sendline" %% "mongo4s-repositories" % "7.2.1", // optional: BaseMongoRepository, counters, leases
-  "now.sendline" %% "mongo4s-testkit"      % "7.2.1" % Test, // optional: in-memory fakes for unit tests
+  "now.sendline" %% "mongo4s-cats"         % "8.0.0", // or mongo4s-zio, mongo4s-kyo, mongo4s-rapid, mongo4s-ox
+  "now.sendline" %% "mongo4s-repositories" % "8.0.0", // optional: BaseMongoRepository, counters, leases
+  "now.sendline" %% "mongo4s-testkit"      % "8.0.0" % Test, // optional: in-memory fakes for unit tests
 )
 ```
 
 A runtime module brings `mongo4s-core`, and `mongo4s-core` brings the default codec, `mongo4s-bson-direct`. Nothing
 else is needed for the example below. The [module table](../README.md#modules) lists every artifact.
 
-Requirements: Scala 3.9 or newer, and JDK 17 or newer. `mongo4s-kyo` needs JDK 25, because kyo does.
+Requirements: Scala 3.9 or newer, and JDK 17 or newer. `mongo4s-ox` needs JDK 21 and
+`mongo4s-kyo` JDK 25, because ox and kyo do.
 
 ## The quick start, line by line
 
@@ -119,13 +120,13 @@ not see the parameter until you use [a transaction](transactions.md).
 | `mongo4s.bson.direct` | `WireCodec`, `ScalarWireCodec`, `WireCodecConfig`, `stored`, `notStored` |
 | `mongo4s.repositories` | `BaseMongoRepository`, `Repository`, `Page`, `MongoCounters`, `MongoLeases`, `MongoWatchPositions` |
 | `mongo4s.testkit` | `FakeMongoCollection`, `FakeRepository`, `FakeCounters`, `FakeLeases`, `FakeWatchPositions` |
-| `mongo4s.cats`, `mongo4s.zio`, `mongo4s.kyo`, `mongo4s.rapid` | `MongoClientResource` and the runtime's `given` instances |
+| `mongo4s.cats`, `mongo4s.zio`, `mongo4s.kyo`, `mongo4s.rapid`, `mongo4s.ox` | `MongoClientResource` and the runtime's `given` instances |
 
 ## Another runtime
 
-Swap `mongo4s-cats` for `mongo4s-zio`, `mongo4s-kyo` or `mongo4s-rapid`, and use the matching import:
-`mongo4s.zio.ZioInstances.given`, `mongo4s.kyo.KyoInstances.given` or `mongo4s.rapid.RapidInstances.given`. The
-database calls stay the same. Two things change: the final print, and the way you take the client.
+Swap `mongo4s-cats` for `mongo4s-zio`, `mongo4s-kyo`, `mongo4s-rapid` or `mongo4s-ox`, and use the matching import:
+`mongo4s.zio.ZioInstances.given`, `mongo4s.kyo.KyoInstances.given`, `mongo4s.rapid.RapidInstances.given` or
+`mongo4s.ox.OxInstances.given`. The database calls stay the same. Two things change: the final print, and the way you take the client.
 
 Each runtime keeps its own resource idiom:
 
@@ -133,8 +134,9 @@ Each runtime keeps its own resource idiom:
 * `zio` gives a scoped `ZIO`, bound inside the `for` and released by `ZIO.scoped`.
 * `kyo` gives a `Scope` effect, bound inside the `for` and released by `Scope.run`.
 * `rapid` takes the body as a function: `MongoClientResource.fromConnectionString(uri) { client => … }`.
+* `ox` gives the client itself, inside `supervised`, and closes it at the end of that scope.
 
-[Runtimes](runtimes.md#acquiring-the-client) shows all four, and [examples/](../examples/src/main/scala/mongo4s/examples)
+[Runtimes](runtimes.md#acquiring-the-client) shows all five, and [examples/](../examples/src/main/scala/mongo4s/examples)
 has one application per runtime.
 
 ## Another codec
@@ -159,7 +161,7 @@ be written out there, because `E` and `K` come from them and not from the value 
 [examples/src/main/scala/mongo4s/examples](../examples/src/main/scala/mongo4s/examples) contains:
 
 * one application per runtime and codec combination (`cats + medeia`, `ZIO + zio-bson`, `kyo + medeia`,
-  `rapid + calypso`), over a shared domain model with opaque types, enums and nested case classes;
+  `rapid + calypso`, `ox + bson-direct`), over a shared domain model with opaque types, enums and nested case classes;
 * a repository example that builds a `BaseMongoRepository` four ways against `bson-direct`;
 * a sessions, transactions and typed aggregation example on `cats + medeia`;
 * [`ReadmeSnippets.scala`](../examples/src/main/scala/mongo4s/examples/ReadmeSnippets.scala), which compiles most of

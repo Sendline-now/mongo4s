@@ -1,5 +1,5 @@
 package mongo4s.rapid
 
-trait RapidInstances extends TaskToEffectInstance, TaskToBridgeInstance
+trait RapidInstances extends bridge4s.RapidInstances
 
 object RapidInstances extends RapidInstances

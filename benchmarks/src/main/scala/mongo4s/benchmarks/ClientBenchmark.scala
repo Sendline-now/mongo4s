@@ -10,6 +10,7 @@ import org.openjdk.jmh.annotations.*
 import org.openjdk.jmh.infra.BenchmarkParams
 import org.reactivestreams.{Publisher, Subscriber, Subscription}
 
+import ox.supervised
 import cats.effect.IO
 import rapid.Task as RapidTask
 import zio.{Runtime, Scope as ZScope, Task, Unsafe}
@@ -29,12 +30,14 @@ import mongo4s.zio.ZioStream
 import mongo4s.cats.CatsStream
 import mongo4s.rapid.RapidStream
 import mongo4s.kyo.{KIO, KStream}
+import mongo4s.ox.{Direct, DirectFlow}
 import mongo4s.{Field, MongoClient, Streamable}
 
 import scala.concurrent.duration.given
 import scala.jdk.CollectionConverters.given
 import cats.effect.unsafe.implicits.given
 import mongo4s.zio.ZioInstances.given
+import mongo4s.ox.OxInstances.given
 import mongo4s.kyo.KyoInstances.given
 import mongo4s.cats.CatsInstances.given
 import mongo4s.rapid.RapidInstances.given
@@ -69,10 +72,14 @@ object ClientOps:
   private val runRapid: Run[RapidTask] = [A] => (task: RapidTask[A]) => task.sync()
   private val runKyo: Run[KIO]         = [A] => (io: KIO[A]) => KyoSync.Unsafe.evalOrThrow(KyoApp.runAndBlock(KyoDuration.fromScala(30.seconds))(io))
 
+  private val runOx: Run[Direct] = [A] => (direct: Direct[A]) => supervised(direct)
+
   private val sumFs2: Sum[IO, [A] =>> fs2.Stream[IO, A]]                       = _.compile.fold(0.0)(_ + _.total)
   private val sumZio: Sum[Task, [A] =>> zio.stream.ZStream[Any, Throwable, A]] = _.runFold(0.0)(_ + _.total)
   private val sumRapid: Sum[RapidTask, RapidStream]                            = _.fold(0.0)((sum, order) => RapidTask.pure(sum + order.total))
   private val sumKyo: Sum[KIO, KStream]                                        = _.fold(0.0)(_ + _.total)
+
+  private val sumOx: Sum[Direct, DirectFlow] = flow => flow.runFold(0.0)(_ + _.total)
 
   def named(stack: String): ClientOps =
     stack match
@@ -81,6 +88,7 @@ object ClientOps:
       case "mongo4s-zio"             => mongo4s(runZio(MongoClient.fromConnectionString[Task, ZioStream](Uri)), runZio, sumZio)
       case "mongo4s-rapid"           => mongo4s(runRapid(MongoClient.fromConnectionString[RapidTask, RapidStream](Uri)), runRapid, sumRapid)
       case "mongo4s-kyo"             => mongo4s(runKyo(MongoClient.fromConnectionString[KIO, KStream](Uri)), runKyo, sumKyo)
+      case "mongo4s-ox"              => mongo4s(runOx(MongoClient.fromConnectionString[Direct, DirectFlow](Uri)), runOx, sumOx)
       case "mongo4cats-cats-circe"   => mongo4catsOnCats(deriveCirceCodecProvider[Order])
       case "mongo4cats-cats-ziojson" => mongo4catsOnCats(deriveZioJsonCodecProvider[Order])
       case "mongo4cats-zio-circe"    => mongo4catsOnZio(deriveCirceCodecProvider[Order])
@@ -203,6 +211,7 @@ class ClientBenchmark:
       "mongo4cats-zio-ziojson",
       "mongo4s-rapid",
       "mongo4s-kyo",
+      "mongo4s-ox",
     )
   )
   var stack: String = uninitialized

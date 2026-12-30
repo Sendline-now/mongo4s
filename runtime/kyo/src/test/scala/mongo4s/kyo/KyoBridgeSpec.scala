@@ -96,7 +96,7 @@ final class KyoBridgeSpec extends AnyWordSpec, Matchers:
     }
     "explain itself when handed a Streamable it did not derive, rather than failing as a bad cast" in {
       val error = intercept[UnsupportedOperationException] {
-        bridge.stream(ListPublisher(List(1, 2, 3)))(using Streamable.instance[KStream, Int])
+        bridge.stream(ListPublisher(List(1, 2, 3)))(using new Streamable[KStream, Int] {})
       }
 
       error.getMessage should include("Tag")
