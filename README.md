@@ -7,8 +7,8 @@
 
 # mongo4s
 
-A `MongoDB` client and repository layer for `Scala 3`. It works with `cats-effect`, `ZIO`, `Kyo` or `rapid`, and
-queries are built from your case classes and checked by the compiler.
+A `MongoDB` client and repository layer for `Scala 3`. It works with `cats-effect`, `ZIO`, `Kyo`, `rapid` or
+`ox`, and queries are built from your case classes and checked by the compiler.
 
 [![CI](https://github.com/sendline-now/mongo4s/actions/workflows/ci.yml/badge.svg)](https://github.com/sendline-now/mongo4s/actions/workflows/ci.yml)
 [![Maven Central](https://img.shields.io/maven-central/v/now.sendline/mongo4s-core_3?color=blue)](https://central.sonatype.com/search?q=mongo4s)
@@ -25,16 +25,15 @@ each brought in with one `given` import, and `mongo4s-core` depends on neither.
 * **Typed queries.** `Field.of[User](_.age)` reads a field of your case class at compile time. Filters, updates,
   sorts, projections, indexes and aggregation stages are built from such fields. A misspelled field, a value of the
   wrong type, or an operator on the wrong kind of field (`regex` on a number, `inc` on a string) does not compile.
-* **Four runtimes, one API.** `cats-effect` with `fs2`, `ZIO`, `Kyo` and `rapid`. You get your runtime's own effect and
-  stream types, and the database calls are the same on all four.
+* **Five runtimes, one API.** `cats-effect` with `fs2`, `ZIO`, `Kyo`, `rapid` and direct-style `ox`. You get your
+  runtime's own effect and stream types, and the database calls are the same on all five.
 * **A codec per collection.** `derives WireCodec` reads and writes `BSON` directly, with no intermediate document tree.
   Models that already use `medeia`, `zio-bson` or `calypso` keep their codecs. There is no global codec registry, so
   several backends can be used in one process.
 * **Repositories.** `BaseMongoRepository` gives a collection key lookups, batched writes, upserts and keyset paging.
   The same module has sequence counters, leases (named locks that expire) and resumable change streams.
 * **Transactions.** `client.withTransaction { ... }` passes the session to every call in its body, commits, rolls
-  back on failure, and retries the way the driver specification says. On `cats`, `zio` and `kyo` it also rolls back
-  on cancellation.
+  back on failure and on cancellation, and retries the way the driver specification says.
 * **Typed errors.** Every failure the driver reports arrives as a `MongoError`, so you match on
   `MongoError.DuplicateKey` and not on an error code.
 * **Unit tests without a server.** `FakeMongoCollection` runs the same filters and updates in memory. What it cannot
@@ -48,8 +47,8 @@ Add a runtime module and the repository module. This example uses `cats-effect`:
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "mongo4s-cats"         % "7.2.1", // mongo4s-core, the bson-direct codecs and cats-effect
-  "now.sendline" %% "mongo4s-repositories" % "7.2.1", // the CRUD repository used below
+  "now.sendline" %% "mongo4s-cats"         % "8.0.0", // mongo4s-core, the bson-direct codecs and cats-effect
+  "now.sendline" %% "mongo4s-repositories" % "8.0.0", // the CRUD repository used below
 )
 ```
 
@@ -88,7 +87,8 @@ object Main extends IOApp.Simple:
     }
 ```
 
-`mongo4s` needs Scala 3.9 or newer and JDK 17 or newer (JDK 25 for `mongo4s-kyo`).
+`mongo4s` needs Scala 3.9 or newer and JDK 17 or newer (JDK 21 for `mongo4s-ox`, JDK 25
+for `mongo4s-kyo`).
 [Getting started](docs/getting-started.md) explains each line, and shows the same program on the other runtimes and
 codecs.
 
@@ -175,6 +175,7 @@ val users = FakeRepository.direct[IO, CatsStream[IO], User, String]()
 | `mongo4s-zio` | `zio.Task` | `zio.stream.ZStream` | `mongo4s.zio.ZioInstances.given` |
 | `mongo4s-kyo` | `A < (Async & Abort[Throwable])` | `kyo.Stream` | `mongo4s.kyo.KyoInstances.given` |
 | `mongo4s-rapid` | `rapid.Task` | `rapid.Stream` | `mongo4s.rapid.RapidInstances.given` |
+| `mongo4s-ox` | plain code inside a scope, `Ox ?=> A` | `ox.flow.Flow` | `mongo4s.ox.OxInstances.given` |
 
 To change runtime, swap the module and the import. The database calls stay the same. The way you acquire the client
 follows each runtime's own resource idiom. See [Runtimes](docs/runtimes.md).
@@ -210,7 +211,7 @@ adds codecs for `NonEmptyList` and the rest of `cats.data`. See [BSON codecs](do
 | [Repositories](docs/repositories.md) | primary keys, `BaseMongoRepository`, conditional writes, keyset paging |
 | [Counters and leases](docs/counters-and-leases.md) | sequences and named locks with fencing tokens |
 | [Testing](docs/testing.md) | `FakeMongoCollection`, `FakeRepository` and their limits |
-| [Runtimes](docs/runtimes.md) | the four backends, bridge configuration, writing a runtime of your own |
+| [Runtimes](docs/runtimes.md) | the five backends, bridge configuration, writing a runtime of your own |
 | [Errors](docs/errors.md) | `MongoError`, decoding errors, what is safe to log |
 
 Runnable applications are in [examples/](examples/src/main/scala/mongo4s/examples), one per runtime and codec
@@ -222,7 +223,7 @@ combination. Other documents: [CHANGELOG.md](CHANGELOG.md), [COMPATIBILITY.md](C
 Published for `Scala 3.9 LTS` under `now.sendline`:
 
 ```scala
-"now.sendline" %% "mongo4s-<module>" % "7.2.1"
+"now.sendline" %% "mongo4s-<module>" % "8.0.0"
 ```
 
 | | Module | Notes |
@@ -238,6 +239,7 @@ Published for `Scala 3.9 LTS` under `now.sendline`:
 | | `mongo4s-zio` | ZIO 2 + `zio-streams` |
 | | `mongo4s-kyo` | kyo 1.0.0-RC7 |
 | | `mongo4s-rapid` | rapid |
+| | `mongo4s-ox` | ox 1.1 |
 | repositories | `mongo4s-repositories` | `BaseMongoRepository`, `Repository`, `Page`, `Counters`, `Leases`, `WatchPositions` |
 | testkit | `mongo4s-testkit` | `FakeMongoCollection`, `FakeRepository`, `FakeCounters`, `FakeLeases`, `FakeWatchPositions` — in-memory doubles for unit tests |
 
@@ -252,15 +254,16 @@ flowchart LR
     end
 
     repositories["mongo4s-repositories<br/>BaseMongoRepository"] --> core
-    RT["runtime<br/>cats-effect · ZIO · Kyo · rapid"] -->|given Effect, RsBridge| core
+    RT["runtime<br/>cats-effect · ZIO · Kyo · rapid · ox"] -->|given Effect, RsBridge| core
     WC["bson-direct<br/>WireCodec (AST-free)"] -->|given WireCodec| core
     BR["bson bridges<br/>medeia · zio-bson · calypso"] -->|given BsonDocumentCodec| core
 ```
 
 **Scala.** Every module is built with the same Scala version, `3.9 LTS`, and is usable from newer compilers.
 
-**Java.** The published class files target Java 17, so every module runs on JDK 17 or newer — except `mongo4s-kyo`,
-whose kyo dependency ships Java 25 class files and so needs JDK 25 at runtime as well as to build. Building the
+**Java.** The published class files target Java 17, so every module runs on JDK 17 or newer, with two
+exceptions: `mongo4s-ox` needs JDK 21, because ox does, and `mongo4s-kyo` needs JDK 25 at runtime as well as to build,
+because its kyo dependency ships Java 25 class files. Building the
 project itself needs JDK 25 throughout.
 
 **MongoDB.** The integration suite runs against MongoDB 7.0, 8.2 and 9.0, and Atlas Search against the
@@ -303,9 +306,10 @@ On a single document the clients are close, because most of the time is the roun
 Four decisions shape the library.
 
 * **Scala 3 only** lets field selectors use macros and codecs use `derives`.
-* **No global state** keeps codecs local to each collection and lets four backends coexist in one process.
-* **[Transactions roll back on cancellation](docs/transactions.md#commit-rollback-and-cancellation)** on `cats`, `zio`
-  and `kyo`. On `rapid` a cancelled transaction lasts until the server times it out.
+* **No global state** keeps codecs local to each collection and lets five backends coexist in one process.
+* **[Transactions roll back on cancellation](docs/transactions.md#commit-rollback-and-cancellation)** on every runtime.
+* **The runtimes come from [bridge4s](https://github.com/Sendline-now/bridge4s),** which the core uses for effects and
+  streams.
 * **`Filter` and `Update` are syntax trees**, so the same query runs against MongoDB or an in-memory buffer.
 
 Each of those, the failure that motivated it, the sharp edges accepted along the way, and what was rejected:
@@ -315,8 +319,8 @@ Each of those, the failure that motivated it, the sharp edges accepted along the
 
 - **[mongo4cats](https://github.com/Kirill5k/mongo4cats)** is the closest in spirit: it is also built on the
   official Java driver, for `cats-effect` with `FS2` and for `ZIO`, and it runs on Scala 2.12 and 2.13 as well as
-  Scala 3. If you are not on Scala 3, use it. `mongo4s` adds `Kyo` and `rapid`, an AST-free codec path,
-  counters and leases, and an in-memory `FakeMongoCollection` for unit tests where `mongo4cats` starts an embedded
+  Scala 3. If you are not on Scala 3, use it. `mongo4s` adds `Kyo`, `rapid` and `ox`, an AST-free codec
+  path, counters and leases, and an in-memory `FakeMongoCollection` for unit tests where `mongo4cats` starts an embedded
   MongoDB. The guide [Coming from mongo4cats](docs/coming-from-mongo4cats.md) shows how to move.
 - **[ReactiveMongo](https://github.com/ReactiveMongo/ReactiveMongo)** is its own non-blocking driver, built on
   `Future`, with a Play module. `mongo4s` wraps the official driver instead, so a new server feature arrives with the

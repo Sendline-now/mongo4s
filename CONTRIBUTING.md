@@ -110,7 +110,7 @@ sbt "repositoriesTests/testOnly mongo4s.repositories.CodecRepositorySpec"
 | `bson/medeia`, `bson/zio`, `bson/calypso` | bridges from a third-party codec library into `mongo4s.bson.BsonDocumentCodec` |
 | `bson/direct` | `WireCodec` — mongo4s's own AST-free codec, no third-party dependency |
 | `core` | `MongoClient`/`MongoDatabase`/`MongoCollection`, `Field`/`Filter`/`Update`/`PrimaryKey`/`WithId` — runtime- and codec-agnostic |
-| `runtime/cats`, `runtime/zio`, `runtime/kyo`, `runtime/rapid` | `given Effect[F]` + `given RsBridge[F, S]` per runtime |
+| `runtime/cats`, `runtime/zio`, `runtime/kyo`, `runtime/rapid`, `runtime/ox` | `given Effect[F]` + `given RsBridge[F, S]` per runtime |
 | `repositories` | `BaseMongoRepository`, `Repository`, `Page`, `Counters`, `Leases`, `WatchPositions` |
 | `testkit` | `FakeMongoCollection`, `FakeRepository` and the other in-memory doubles, published so consumers can unit-test against them too |
 | `repositories-tests` | cross-cutting tests that need more than one runtime or codec bridge in scope at once |
@@ -131,22 +131,10 @@ write `import some.library.Encoder as ...` themselves.
 
 ## Adding a new runtime backend
 
-A runtime backend needs a `given Effect[F]` (`pure`/`delay`/`map`/`flatMap`/`raiseError`/
-`handleErrorWith`/`guaranteeCase`/`race` — those eight are the abstract members; everything else has a
-default and may be overridden) and a `given RsBridge[F, S]` (`one`/`option`/`list`/`unit`/`stream`,
-bridging a `org.reactivestreams.Publisher[A]` into `F[A]`/`S[A]`, and `foldChunks`, which reads a stream
-in chunks) — see `runtime/cats` for the reference implementation.
-[Runtimes](docs/runtimes.md#a-runtime-of-your-own) says what `race` and `foldChunks` have to guarantee.
-
-**Override `bracketCase` if the runtime has a real bracket primitive.** Its default is
-`flatMap(acquire)(a => guaranteeCase(use(a))(…))`, which registers the finalizer only *after*
-acquisition has already returned — a fiber cancelled in that window drops the resource. `cats` and
-`zio` override it with primitives that acquire uninterruptibly, and `kyo` installs its guard first and
-acquires in an uninterruptible fiber. `rapid` keeps the default, because its own `guarantee` is built the
-same `acquire.map(register)` way, so overriding would buy nothing. Check what the runtime actually offers
-before assuming the default is safe there. If the runtime can't derive a `Tag`-like witness for a fully generic
-type parameter (as with kyo), gate `stream` behind `mongo4s.Streamable[S, A]` rather than throwing — see
-`runtime/kyo/KyoBridgeInstance.scala` for how that constraint is satisfied and threaded through.
+The effect and the stream of a runtime come from [bridge4s](https://github.com/Sendline-now/bridge4s), so a new runtime
+starts there. Here it needs a module in `runtime/` with two things: an `XInstances` trait that extends the one of
+bridge4s, and a `MongoClientResource` that closes the client in the way of that runtime. `runtime/cats` is the example to
+follow. Then add the backend specs in `repositories` and the load, watch and transaction specs in `it`.
 
 ## Tests
 

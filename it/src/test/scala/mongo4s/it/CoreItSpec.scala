@@ -11,7 +11,7 @@ import org.bson.{BsonDocument, BsonInt32, BsonString}
 
 import mongo4s.bson.*
 import mongo4s.cats.CatsStream
-import mongo4s.{Field, MongoClient}
+import mongo4s.{Field, MongoClient, RsBridge}
 import mongo4s.operations.{Sort, Stage}
 
 import scala.concurrent.duration.given
@@ -96,4 +96,4 @@ final class CoreItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndAf
 
   extension [A](publisher: org.reactivestreams.Publisher[A])
     private def pure0: IO[Unit] =
-      fs2.interop.reactivestreams.fromPublisher[IO, A](publisher, 1).compile.drain
+      RsBridge[IO, CatsStream[IO]].unit(publisher)

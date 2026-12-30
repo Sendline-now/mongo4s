@@ -94,8 +94,8 @@ leases.hold("nightly-digest", pod, 30.seconds, onReleaseFailure = error => logge
 
 Details that matter:
 
-* `cats` and `zio` wait for the interrupted job to finish its finalizers. `kyo` and `rapid` do not, and `rapid`
-  interrupts a thread, which a job busy on the CPU does not notice. So the fencing token still matters.
+* `hold` waits for the interrupted job to finish its finalizers. A job busy on the CPU may not notice the interrupt, so
+  the fencing token still matters.
 * A job that finished just after its lease ended has done its work, and `hold` returns its result.
 * `lease.expiresAt` is the time of the first grant. The renewals do not change the object the job was given.
 * Give each replica an `owner` of its own: two `hold`s under the same owner both run.

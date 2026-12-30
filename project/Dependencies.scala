@@ -6,6 +6,8 @@ object Dependencies {
     val scala3     = "3.9.0"
     val scala3Next = "3.10.1"
 
+    val bridge4s = "1.0.0"
+
     val mongo = "5.17.0"
 
     val cats              = "2.13.0"
@@ -20,6 +22,8 @@ object Dependencies {
     val kyo = "1.0.0-RC7"
 
     val rapid = "2.10.0"
+
+    val ox = "1.1.3"
 
     val medeia  = "1.0.10"
     val zioBson = "1.0.12"
@@ -57,6 +61,15 @@ object Dependencies {
     val calypso = "ru.m2"      %% "calypso-core" % Versions.calypso
   }
 
+  object Bridge4s {
+    val core       = "now.sendline" %% "bridge4s-core"        % Versions.bridge4s
+    val fs2        = "now.sendline" %% "bridge4s-fs2"         % Versions.bridge4s
+    val zioStreams = "now.sendline" %% "bridge4s-zio-streams" % Versions.bridge4s
+    val kyo        = "now.sendline" %% "bridge4s-kyo"         % Versions.bridge4s
+    val rapid      = "now.sendline" %% "bridge4s-rapid"       % Versions.bridge4s
+    val ox         = "now.sendline" %% "bridge4s-ox"          % Versions.bridge4s
+  }
+
   object Mongo {
     val bson           = "org.mongodb" % "bson"                           % Versions.mongo
     val driverCore     = "org.mongodb" % "mongodb-driver-core"            % Versions.mongo
@@ -73,7 +86,7 @@ object Dependencies {
     val fs2Core            = "co.fs2" %% "fs2-core"             % Versions.fs2
     val fs2ReactiveStreams = "co.fs2" %% "fs2-reactive-streams" % Versions.fs2
 
-    val all: Seq[ModuleID] = Seq(catsEffect3Kernel, fs2Core, fs2ReactiveStreams, catsEffect3 % Test, catsEffect3Testing)
+    val all: Seq[ModuleID] = Seq(Bridge4s.fs2, catsEffect3Kernel, fs2Core, catsEffect3 % Test, catsEffect3Testing)
   }
 
   object Zio {
@@ -82,7 +95,7 @@ object Dependencies {
     val zioPrelude                = "dev.zio" %% "zio-prelude"                 % Versions.zioPrelude
     val zioInteropReactiveStreams = "dev.zio" %% "zio-interop-reactivestreams" % Versions.zioInteropReactiveStreams
 
-    val all: Seq[ModuleID] = Seq(zio, zioStreams, zioInteropReactiveStreams)
+    val all: Seq[ModuleID] = Seq(Bridge4s.zioStreams, zio, zioStreams)
   }
 
   object Kyo {
@@ -91,14 +104,20 @@ object Dependencies {
     val kyoPrelude         = "io.getkyo" %% "kyo-prelude"          % Versions.kyo
     val kyoReactiveStreams = "io.getkyo" %% "kyo-reactive-streams" % Versions.kyo
 
-    val all: Seq[ModuleID] = Seq(kyoCore, kyoData, kyoPrelude, kyoReactiveStreams)
+    val all: Seq[ModuleID] = Seq(Bridge4s.kyo, kyoCore, kyoData, kyoPrelude)
   }
 
   object Rapid {
     val rapidCore = "com.outr" %% "rapid-core" % Versions.rapid
     val rapidTest = "com.outr" %% "rapid-test" % Versions.rapid % Test
 
-    val all: Seq[ModuleID] = Seq(rapidCore, rapidTest)
+    val all: Seq[ModuleID] = Seq(Bridge4s.rapid, rapidCore, rapidTest)
+  }
+
+  object Ox {
+    val oxCore = "com.softwaremill.ox" %% "core" % Versions.ox
+
+    val all: Seq[ModuleID] = Seq(Bridge4s.ox, oxCore)
   }
 
   object Testing {

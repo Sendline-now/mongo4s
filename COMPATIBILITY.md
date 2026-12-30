@@ -6,6 +6,7 @@ What the artifacts promise, and what to change when you upgrade. The newest rele
 starts from the release you are on, then read it and every section above it.
 
 * [What the artifacts promise](#what-the-artifacts-promise)
+* [7.x to 8.0.0](#upgrading-from-7x-to-800)
 * [7.1.x to 7.2.0](#upgrading-from-71x-to-720)
 * [7.0.0 to 7.1.0](#upgrading-from-700-to-710)
 * [6.x to 7.0.0](#upgrading-from-6x-to-700)
@@ -31,8 +32,33 @@ starts from the release you are on, then read it and every section above it.
   yourself keeps working across minor releases. The next major release may make them abstract.
 * Deprecations get at least one minor release before removal.
 * Every deliberate break inside a major version is listed here and carries a matching MiMa exclusion in
-  `build.sbt`, so nothing is waived silently. A major release — `3.0.0`, `4.0.0`, `5.0.0`, `7.0.0` — has no such exceptions: its
+  `build.sbt`, so nothing is waived silently. A major release — `3.0.0`, `4.0.0`, `5.0.0`, `7.0.0`, `8.0.0` — has no such exceptions: its
   migration guide below is what the major version covers.
+
+## Upgrading from 7.x to 8.0.0
+
+Recompile: `8.0.0` is not binary compatible with `7.x`. Code that calls the client, collections and repositories needs no
+edit, and the imports of the instances are the same. The stored documents are the same too.
+
+The effects and streams of every runtime now come from [bridge4s](https://github.com/Sendline-now/bridge4s), a new
+dependency.
+
+### Compiles, and behaves differently
+
+* **Streams on `zio`, `kyo` and `rapid`** gather `bufferSize` documents, 256 by default, before they emit the first, as
+  `cats` always did. To see the first documents sooner, set a smaller
+  [`bufferSize`](docs/runtimes.md#bridge-configuration). Change streams still emit each event as it arrives.
+* **A canceled transaction on `rapid` is rolled back.** It used to stay open until the server's timeout.
+* **A rollback waits for the operation that is still running,** for 10 seconds at most.
+* **`race` and `Leases.hold` on `kyo` and `rapid`** return after the interrupted side has finished its finalizers.
+* **On `rapid`** `RsBridgeConfig.bufferSize` no longer applies to `all`.
+
+### Stops compiling
+
+* **An `Effect` of your own.** `mongo4s.Effect` is now `bridge4s.AsyncEffect`, with these abstract members in addition:
+  `tailRecM`, `bracketCase`, `sleep`, `fromCompletableFuture`, `start`, `uncancelable` and `interruptible`. See
+  [A runtime of your own](docs/runtimes.md#a-runtime-of-your-own).
+* **`ExitCase.errorOf`** is gone. Match on `ExitCase.Errored(error)`.
 
 ## Upgrading from 7.1.x to 7.2.0
 

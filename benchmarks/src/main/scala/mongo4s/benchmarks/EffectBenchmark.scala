@@ -10,6 +10,7 @@ import kyo.{AllowUnsafe, KyoApp, Sync}
 
 import mongo4s.{Effect, ExitCase}
 import mongo4s.kyo.KIO
+import mongo4s.ox.Direct
 
 object EffectBenchmark:
   val Steps: List[Int] = List.range(0, 1000)
@@ -36,6 +37,8 @@ object EffectBenchmark:
 
   def runRapid[A](task: rapid.Task[A]): A = task.sync()
 
+  def runOx[A](direct: Direct[A]): A = ox.supervised(direct)
+
   val catsEffect: Effect[IO] =
     import mongo4s.cats.CatsInstances.given
     summon[Effect[IO]]
@@ -52,6 +55,10 @@ object EffectBenchmark:
     import mongo4s.rapid.RapidInstances.given
     summon[Effect[rapid.Task]]
 
+  val oxEffect: Effect[Direct] =
+    import mongo4s.ox.OxInstances.given
+    summon[Effect[Direct]]
+
 @State(Scope.Benchmark)
 @BenchmarkMode(Array(Mode.AverageTime))
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
@@ -65,13 +72,16 @@ class EffectBenchmark:
   @Benchmark def zioFlatMaps: Int   = runZio(flatMaps(using zioEffect))
   @Benchmark def kyoFlatMaps: Int   = runKyo(flatMaps(using kyoEffect))
   @Benchmark def rapidFlatMaps: Int = runRapid(flatMaps(using rapidEffect))
+  @Benchmark def oxFlatMaps: Int    = runOx(flatMaps(using oxEffect))
 
   @Benchmark def catsBrackets: Unit  = runCats(brackets(using catsEffect))
   @Benchmark def zioBrackets: Unit   = runZio(brackets(using zioEffect))
   @Benchmark def kyoBrackets: Unit   = runKyo(brackets(using kyoEffect))
   @Benchmark def rapidBrackets: Unit = runRapid(brackets(using rapidEffect))
+  @Benchmark def oxBrackets: Unit    = runOx[Unit](brackets(using oxEffect))
 
   @Benchmark def catsGuarantees: Unit  = runCats(guarantees(using catsEffect))
   @Benchmark def zioGuarantees: Unit   = runZio(guarantees(using zioEffect))
   @Benchmark def kyoGuarantees: Unit   = runKyo(guarantees(using kyoEffect))
   @Benchmark def rapidGuarantees: Unit = runRapid(guarantees(using rapidEffect))
+  @Benchmark def oxGuarantees: Unit    = runOx[Unit](guarantees(using oxEffect))

@@ -233,7 +233,7 @@ collection.insertMany(users, InsertManyOptions.unordered)
 returns how many it wrote. Memory stays at one chunk however long the stream is:
 
 ```scala
-collection.insertAll(users, chunkSize = 1000)   // users: S[User], from any of the four runtimes
+collection.insertAll(users, chunkSize = 1000)   // users: S[User], from any of the five runtimes
 ```
 
 * A failing chunk stops the stream.

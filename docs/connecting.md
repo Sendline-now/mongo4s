@@ -51,7 +51,7 @@ If MongoDB uses a private certificate authority, pass its mounted PEM file when 
 MongoClientResource.fromConnectionStringWithCa[IO](uri, caFile = Path.of("/etc/mongo-tls/ca.crt"))
 ```
 
-Import `java.nio.file.Path`. The factory is available in all four runtimes and on `MongoClient`.
+Import `java.nio.file.Path`. The factory is available in all five runtimes and on `MongoClient`.
 
 * It enables TLS and verifies the server hostname. A URI that turns TLS off, or that allows invalid hostnames, is
   refused.
@@ -212,5 +212,5 @@ def traced[A](registry: ObservationRegistry, name: String)(fa: IO[A]): IO[A] =
   }(observation => IO(observation.stop()))
 ```
 
-An integration test covers this recipe, streams included. There is no such recipe for `zio`, `kyo` and `rapid` yet.
+An integration test covers this recipe, streams included. There is no such recipe for `zio`, `kyo`, `rapid` and `ox` yet.
 On those, spans inside a transaction are still grouped under the transaction's span.

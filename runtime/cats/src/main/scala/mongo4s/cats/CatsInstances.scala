@@ -1,5 +1,5 @@
 package mongo4s.cats
 
-trait CatsInstances extends AsyncToEffectInstance, AsyncToBridgeInstance
+trait CatsInstances extends bridge4s.Fs2Instances
 
 object CatsInstances extends CatsInstances

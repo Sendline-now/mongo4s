@@ -134,7 +134,7 @@ collection.watch(insertsOnly)
 ## Ending a stream
 
 A change stream never completes on its own. Take from it, or interrupt it. Interrupting one stops it at once, with
-nothing more arriving, and closes its cursor on the server. That holds on all four runtimes.
+nothing more arriving, and closes its cursor on the server. That holds on all five runtimes.
 
 ## Events that do not decode
 

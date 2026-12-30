@@ -80,36 +80,16 @@ non-transactional one.
 
 ## Effect-agnostic by construction
 
-`mongo4s-core` depends on the Mongo driver and nothing else. Not `cats-effect`, not `fs2`. A runtime module is two
-`given` instances:
+`mongo4s-core` depends on the Mongo driver and on `bridge4s-core`, which has no dependencies of its own. Not `cats-effect`,
+not `fs2`. `mongo4s.Effect` is `bridge4s.AsyncEffect`, and a runtime module adds the instances of its runtime and a
+`MongoClientResource`.
 
-```scala
-trait Effect[F[*]]:
-  def pure[A](a: A): F[A]
-  def delay[A](a: => A): F[A]
-  def map[A, B](fa: F[A])(f: A => B): F[B]
-  def flatMap[A, B](fa: F[A])(f: A => F[B]): F[B]
-  def raiseError[A](error: Throwable): F[A]
-  def handleErrorWith[A](fa: F[A])(f: Throwable => F[A]): F[A]
-  def guaranteeCase[A](fa: F[A])(finalizer: ExitCase => F[Unit]): F[A]
-  def race[A, B](first: F[A], second: F[B]): F[Either[A, B]]
-  // suspend, unit, void, attempt, guarantee, onError, bracket, bracketCase, monotonic, sleep — derived, all overridable
-```
+Until `8.0.0` every runtime module had an `Effect` and an `RsBridge` written for it alone, and they differed where it hurt:
+in what a cancellation did, and in who waited for whom. bridge4s runs one suite against all of them.
 
-Eight abstract members: seven until `7.0.0`, which added `race` for
-[one use](#a-held-lease-is-measured-on-the-holders-clock). That number is a deliberate ceiling: everything derivable
-is derived with a default so that supporting a new effect system is an afternoon, not a project, and so that adding
-capability later does not break implementors.
-
-**`guaranteeCase` is the load-bearing one.** It is the only member that could not be dropped without losing
-something real. It sees `ExitCase.Succeeded | Errored | Canceled`, and the `Canceled` case is why an interrupted
-transaction rolls back immediately instead of lingering on the server until it is reaped, and why a canceled read
-releases its cursor. An effect abstraction built on `Monad` + `MonadError` alone cannot express that, which is the
-reason `Effect` exists at all rather than the library taking a `cats.effect.Async` constraint.
-
-Error handling in the finalizer is defined rather than incidental: a finalizer that itself fails does not replace
-the error that caused it. It is attached with `addSuppressed`, so the original failure survives — the rollback
-error is what you want to *see*, but the error that triggered the rollback is what you need to *debug*.
+**`guaranteeCase` is the load-bearing member.** It sees `ExitCase.Succeeded | Errored | Canceled`, and the `Canceled` case
+is why an interrupted transaction rolls back instead of lingering on the server, and why a canceled read releases its
+cursor. A finalizer that itself fails does not replace the error that caused it: it is attached with `addSuppressed`.
 
 `RsBridge[F, S]` turns a Reactive-Streams `Publisher` into `F` or `S`:
 
@@ -409,13 +389,8 @@ behind `Filter` being an AST rather than driver builders: a library that exists 
 `com.mongodb.*` in service code cannot then require you to catch `com.mongodb.MongoWriteException` and compare
 `getError.getCategory` to decide whether a unique index fired.
 
-**Where it happens is the interesting part.** There is no single point in the bridge: `cats`, `zio` and `kyo`
-collect through `PublisherCollector` and stream each in a way of its own, and `rapid` runs everything —
-including `list` and `unit` — through `PublisherIterator`. Translating in any one of those would have covered some
-runtimes and some methods. So the translation wraps the `Publisher` itself, upstream of all of it, which is the only
-place all four runtimes and all five bridge methods provably meet. `RsBridgeBackendSpec` asserts it for `one`,
-`option`, `list`, `unit` *and* `stream` on every runtime, because "wrap the publisher here too" is exactly the kind
-of thing a fifth runtime would forget.
+The translation wraps the `Publisher` itself, upstream of everything that reads it. `RsBridgeBackendSpec` asserts it for
+`one`, `option`, `list`, `unit` *and* `stream` on every runtime.
 
 Until `7.1.0` `zio` ran every operation through `zio-interop-reactivestreams`, a scope, a promise and a ring buffer for
 the one document of a `first`. It was the simplest code and looked harmless next to a round trip, until a benchmark
@@ -454,7 +429,7 @@ rewords the string, then silently returns nothing. The message stays reachable t
 Translating changed one thing that had nothing to do with errors: `withTransaction` decides what to retry by asking
 whether the failure carries `TransientTransactionError`, and it used to do that by matching `MongoException`. After
 translation it no longer sees one. `MongoError` therefore exposes `labels`/`hasLabel` from the wrapped exception,
-and `hasErrorLabel` accepts both — the existing retry specs caught this on all four runtimes, which is the argument
+and `hasErrorLabel` accepts both — the existing retry specs caught this on every runtime, which is the argument
 for having had them.
 
 ## One numeric rule, two paths
@@ -543,30 +518,13 @@ drifts away from what the code does.
 
 ## Cancelling a stream has to wake whoever is waiting on it
 
-`rapid` reads a publisher through `PublisherIterator`, whose `hasNext` blocks on a queue. Cancelling it set the flag
-and cancelled the subscription — correct as far as the publisher is concerned, and useless to a consumer already
-parked in `queue.take()`, which had nothing to wake it. A cancelled or timed-out stream therefore left a thread
-blocked for the life of the process.
+A stream that has gone quiet still has to stop at once. `ChunkPull` is the one subscriber behind every stream: the runtime
+asks it for the next chunk as a `CompletableFuture`, and a cancellation cancels the subscription, whether or not somebody
+waits. Before `8.0.0` each runtime had a subscriber of its own, and three of the four at some time left a fiber waiting or
+a cursor open.
 
-Cancellation now enqueues the end of the stream, under the same `terminated` compare-and-set that `onComplete` and
-`onError` use, so exactly one terminal reaches the consumer whichever of the three happens first.
-
-The equivalent question for the other three runtimes — does a timeout actually cancel the subscription — was asked
-only of `one`, `option`, `list` and `unit`, where `RsBridgeBackendSpec` asserts it on all four. Streams were assumed to
-behave the same, and two did not. Every test that stopped a change stream did it with `take(n)`, which ends on an
-element, and the case that fails is a stream with no element coming.
-
-On `cats`, fs2's `StreamSubscriber` waits for each element in `F.async_`, which cats-effect defines as uncancelable, so
-`cancel`, `timeout` and `interruptWhen` all waited for the next element. Nothing wrapped around it helps, since the
-finalizer that would wake the wait runs only after the wait ends. `ChunkSubscriber` replaces it: the same demand, one
-chunk at a time, with the wait in `F.async` and a finalizer that cancels the subscription.
-
-On `kyo`, `StreamSubscriber` cancels the subscription when the stream's scope closes, except in the one state an
-interrupted stream is in: waiting. The fiber stopped and the cursor stayed open on the server. `CancellablePublisher`
-keeps the subscription, and the stream's scope cancels it directly. Cancelling twice is allowed by Reactive Streams.
-
-Each runtime's bridge spec now stops a stream over a publisher that has gone quiet, and `RuntimeWatchItSpec` stops an
-idle change stream and looks in `$currentOp` for its cursor.
+Each runtime's bridge spec stops a stream over a publisher that sends nothing, and `RuntimeWatchItSpec` stops an idle
+change stream and looks in `$currentOp` for its cursor.
 
 ## The query AST
 
@@ -713,20 +671,11 @@ Operations expecting at most one document read **two**, not the whole cursor (`S
 enough to notice a second result under `RsBridgeConfig.strictSingleResult`, and no more. `AggregateQuery.first`
 pushes a `$limit` into the pipeline for the same reason: bounding work at the server, not in the client.
 
-**`liveStream` exists because fs2 chunks.** `fs2.interop.reactivestreams.fromPublisher(p, bufferSize)` will not emit
-an element until the chunk is full or the publisher finishes — its own scaladoc says so. With the default
-`bufferSize = 256`, a change stream delivered **nothing** until 256 events had piled up, and a change stream never
-finishes. `find(...).stream` only ever worked by accident: its cursor completes, which flushes the partial chunk.
+**`liveStream` exists because chunks fill.** A finite read waits for a whole chunk, which is what makes it fast. A change
+stream never finishes, so it would deliver nothing until 256 events had piled up. Every `watch` goes through `liveStream`,
+which hands over what has arrived.
 
-So the bridge has two stream methods. Finite reads keep `stream` and its buffering, which is what makes them fast.
-Every `watch` goes through `liveStream`, which the cats backend overrides with a chunk of one. `ChunkSubscriber` has
-since replaced `fromPublisher` there (see
-[above](#cancelling-a-stream-has-to-wake-whoever-is-waiting-on-it)) and fills chunks the same way. `liveStream` has
-a default implementation delegating to `stream`, both because of the compatibility promise and because zio
-(queue-based), rapid (an enqueue-in-`onNext` iterator) and kyo (`EmitStrategy.Eager`) have no chunk-fill behaviour to
-work around.
-
-This was found only because change streams had never actually been exercised — the integration spec was calling
+The difference was found only because change streams had never actually been exercised — the integration spec was calling
 `cancel` on itself and reporting green. Two lessons kept from that: never let an integration spec cancel itself into
 looking green, and never time a change-stream test with `sleep` (take the server's `operationTime` from `hello` and
 pass `startingAt(now)`, which is race-free no matter when the stream actually subscribes).
@@ -742,10 +691,8 @@ client.withTransaction {
 }
 ```
 
-It commits on success and rolls back on failure **and on cancellation**. The cancellation half is the whole reason
-`Effect.guaranteeCase` has the shape it does — and three backends keep it: the `rapid` one builds `guaranteeCase` from `attempt`, which
-sees success and failure only, so a cancelled `rapid` transaction is not rolled back. A rollback that itself fails is attached as a suppressed exception
-rather than replacing the original error.
+It commits on success and rolls back on failure **and on cancellation**, which is what `Effect.guaranteeCase` is for. A
+rollback that itself fails is attached as a suppressed exception rather than replacing the original error.
 
 **A rollback waits for the operation it interrupts.** Canceling a fiber does not stop a command: the driver finishes it
 whatever the subscriber does. Up to 7.2.1 the rollback was asked for right away, with that command still queued for a
@@ -766,10 +713,8 @@ than one retry loop.
 
 Both are bounded by a single deadline taken **before the first attempt**, so the retries are bounded in total rather
 than per round — an unbounded chain of individually-quick attempts is the failure mode a per-attempt limit misses.
-That deadline needs a clock, and `Effect` had none: `monotonic` was added with a default reading `System.nanoTime`,
-which is what every runtime's own monotonic clock does anyway, so no implementor had to change. `cats` and `zio`
-override it with their runtime's clock, which is what makes the retry window drivable by `TestControl`/`TestClock`
-instead of by waiting.
+The deadline is read from `Effect.monotonic`. On `cats` and `zio` that is the runtime's clock, so `TestControl` and
+`TestClock` drive the retry window.
 
 Retrying is the default because it is the driver's default. `TransactionOptions.withoutRetries` restores the `2.x`
 behaviour of reporting the first failure.
@@ -778,34 +723,11 @@ behaviour of reporting the first failure.
 `maxCommitTime` carries the "unknown commit result" label — the driver adds it — so it was asked again until the
 retry window closed, which turned the limit into a delay; the specification excludes that error from commit retries,
 and so does this loop now. And a whole-transaction retry pauses first, for a jittered interval that grows by half each
-attempt from 5 ms to a 500 ms ceiling, so two clients that conflicted do not retry in lockstep. The pause needed a
-sleep `Effect` did not have; it has one now, with a default that blocks a thread and an override on every runtime
-that does not.
+attempt from 5 ms to a 500 ms ceiling, so two clients that conflicted do not retry in lockstep.
 
 A transaction body is built inside the protection, not before it. `fa` used to be evaluated while the transaction
 was being wired up, so a body that threw before returning an `F` — a `require`, an argument that failed to build —
-escaped the finalizer and left the transaction open on the session. The default `Effect.bracketCase` had the same
-hole, and it was the one kyo and rapid used.
-
-kyo had two more, both about where an interrupt can land. Its `bracketCase` was the default — acquire, then install
-the guard — so an interrupt arriving as the acquisition finished left a session open with nothing to close it; a
-test interrupting two hundred brackets at random points lost about one in a hundred. And its `guaranteeCase` ran the
-finalizer of a body that succeeded after the scope had closed, where an interrupt could skip it. kyo `1.0.0-RC7` has
-no mask that hands back a way to restore interruption, so `bracketCase` installs the guard first and runs the
-acquisition in an uninterruptible fiber; the two settle between themselves who goes first, and a guard that comes
-second waits for the acquisition to finish and releases what it produced. Every finalizer of `guaranteeCase` now runs
-inside the scope, which kyo runs whatever happens, and since kyo only logs a finalizer's failure, the failure of the
-one for a success is kept and raised once the scope has closed.
-
-What the scope tells its finalizers about how it ended is not what `ExitCase` needs, though. kyo does not resume a
-fiber interrupted while it waits — on the server, in a `sleep` — but abandons it, and closes what the fiber owed with
-`KyoException("fiber abandoned")` rather than with the interrupt, so `5.1.0`, which read the scope's outcome, reported
-every such cancellation as an error. Nothing caught it: no runtime's spec cancelled a body inside `guaranteeCase`, and
-a transaction aborts on `Errored` as on `Canceled`. `guaranteeCase` now records how the body ended as the body ends;
-a scope that closes with nothing recorded closed on a body that never reached its end, which is a cancellation. The
-finalizer still runs in the scope, where kyo runs it whatever happens. Recording the ending costs a `guaranteeCase`
-2–4% and 44 bytes; running the body under `Async.uninterruptible` and the finalizer from a release of its own, the
-other way to tell, would have forked a fiber for every call, which is most of what a kyo `bracket` already costs.
+escaped the finalizer and left the transaction open on the session.
 
 The manual path (`startTransaction`/`commitTransaction`/`abortTransaction` with `(using Some(session))` at each call
 site) is still there, and nothing is automatic on it, including the rollback. Both exist because the safe version
@@ -1116,14 +1038,8 @@ a driver waiting for a server to come back waits thirty seconds by default, long
 read once more right before the job starts, since the answer to `acquire` can itself arrive after the ttl: a short job
 would be done before the renewing loop first looked at the time.
 
-`rapid` cancels by interrupting a thread once, and a renewal under `attempt` turns that interrupt into a failure to
-retry. A loop that trusted cancellation alone would go on renewing a lease after its job was done, so it also looks at
-a flag that the end of the job sets.
-
-`race` became a member of `Effect` for this one use. rapid's own `Task.race` is not used:
-stopping it from outside leaves both sides running. Before JDK 21 rapid has no virtual threads, and a fiber that waits
-for a completable holds no thread that could be interrupted, so cancelling it does nothing. A sleeping fiber can be
-cancelled, so there `race` waits in short sleeps, up to 50 ms each.
+A renewal under `attempt` can turn an interrupt into a failure to retry, on the runtimes that cancel by interrupting a
+thread. So the loop also looks at a flag that the end of the job sets.
 
 ## A position is saved before the first event
 
@@ -1152,7 +1068,7 @@ kind are kept apart from `withPipeline`, which replaces the pipeline and would d
 
 ## A stream is written in chunks through one bridge method
 
-`insertAll` needed the stream folded into `F`, which the four runtimes do in four ways: fs2's `chunkN` and
+`insertAll` needed the stream folded into `F`, which each runtime does in its own way: fs2's `chunkN` and
 `evalScan`, ZIO's `grouped` and `runFoldZIO`, rapid's `chunk` and `fold`, kyo's `rechunk` and `foreachChunk`.
 `RsBridge.foldChunks` names that one operation, so `insertAll` lives once in core, and each runtime overrides it in a
 line. Its default refuses in `F` instead of being abstract, so an `RsBridge` written outside mongo4s keeps linking.
@@ -1300,10 +1216,6 @@ it. A check in `aggregate` would restate that rule without adding anything to it
 the server's `approximate` method, which a fake could only imitate; windows and `$redact` evaluate aggregation
 expressions, which the fake does not. Each is refused by name. `$fill`, which only fills values in sort order, is
 simulated — including the explicit `null` the server writes where there is nothing to fill from.
-
-**Batching rapid's demand.** rapid requests another document each time it consumes one. fs2 requests a chunk
-at a time. The [1,000-document stream benchmark](BENCHMARKS.md#choosing-a-runtime) includes the driver and decoding. It gives us a way to check for regressions across runtimes. To isolate the cost
-of demand, we would need to compare both strategies within rapid itself.
 
 **Copying every `BsonDocument` the API accepts.** `Filter.Raw`, `Stage.Raw`, hints and resume tokens are taken as
 given, not cloned: mongo4s never writes into them, so aliasing only matters if the caller mutates a document after

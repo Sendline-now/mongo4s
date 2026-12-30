@@ -37,6 +37,7 @@ private[mongo4s] object PublisherCollector:
     val terminated      = AtomicBoolean(false)
     val buffer          = ListBuffer.empty[A]
     var received        = 0
+    var subscribed      = false
 
     future.whenComplete { (_, _) =>
       val subscription = subscriptionRef.getAndSet(null)
@@ -45,34 +46,38 @@ private[mongo4s] object PublisherCollector:
       then subscription.cancel()
     }
 
-    publisher.subscribe(
-      new Subscriber[A]:
-        def onSubscribe(subscription: Subscription): Unit =
-          subscriptionRef.set(subscription)
+    try
+      publisher.subscribe(
+        new Subscriber[A]:
+          def onSubscribe(subscription: Subscription): Unit =
+            subscriptionRef.set(subscription)
 
-          if future.isDone
-          then subscription.cancel()
-          else subscription.request(if limit == Int.MaxValue then Long.MaxValue else limit.toLong)
-        end onSubscribe
+            if future.isDone
+            then subscription.cancel()
+            else subscription.request(if limit == Int.MaxValue then Long.MaxValue else limit.toLong)
+          end onSubscribe
 
-        def onNext(value: A): Unit =
-          if !terminated.get
-          then
-            if buffered
-            then buffer += value
-            received += 1
+          def onNext(value: A): Unit =
+            if !terminated.get
+            then
+              if buffered
+              then buffer += value
+              received += 1
 
-            if received >= limit && terminated.compareAndSet(false, true)
+              if received >= limit && terminated.compareAndSet(false, true)
+              then future.complete(buffer.toList): Unit
+
+          def onError(error: Throwable): Unit =
+            if terminated.compareAndSet(false, true)
+            then future.completeExceptionally(error): Unit
+
+          def onComplete(): Unit =
+            if terminated.compareAndSet(false, true)
             then future.complete(buffer.toList): Unit
-
-        def onError(error: Throwable): Unit =
-          if terminated.compareAndSet(false, true)
-          then future.completeExceptionally(error): Unit
-
-        def onComplete(): Unit =
-          if terminated.compareAndSet(false, true)
-          then future.complete(buffer.toList): Unit
-    )
+      )
+      subscribed = true
+    finally if !subscribed then future.cancel(false): Unit
+    end try
 
     future
   end subscribe

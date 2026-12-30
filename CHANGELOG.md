@@ -8,23 +8,37 @@ Notable changes per release. Breaking changes and how to migrate are in
 This file starts at `2.0.0`. `1.0.0` was released without one, and `1.1.0` was never published — its changes are
 part of `2.0.0` below.
 
-## Unreleased
+## 8.0.0 — 2026-12-31
+
+Not binary compatible with `7.x`. Most code only needs to be recompiled:
+[Upgrading from 7.x to 8.0.0](COMPATIBILITY.md#upgrading-from-7x-to-800).
+
+### Added
+
+- **`mongo4s-ox`, a fifth runtime.** On [ox](https://ox.softwaremill.com) the database calls are plain code inside a
+  `supervised` scope: `insertOne` returns its result and `find(...).stream` is an `ox.flow.Flow`. Needs JDK 21. See
+  [Runtimes](docs/runtimes.md#direct-style-on-ox).
+
+### Changed
+
+- The effects and streams of all runtimes come from [bridge4s](https://github.com/Sendline-now/bridge4s) `1.0.0`.
+  `mongo4s.Effect` is `bridge4s.AsyncEffect`.
+- Streams on `zio`, `kyo` and `rapid` gather `bufferSize` documents before they emit the first, as on `cats`.
+- `race` and `Leases.hold` wait for the finalizers of the interrupted side on `kyo` and `rapid` too.
 
 ### Fixed
 
-- **A canceled transaction could leave a write behind, outside the transaction.** A `withTransaction` canceled while
-  one of its operations was still on its way asked the driver for the rollback at once. The driver's session is not
-  made for two operations at a time: the rollback was refused, and the refusal was not reported. A write still waiting
-  for a connection could then be sent on its own, and stay. In other cases the transaction stayed open on the server,
-  holding its locks, until `transactionLifetimeLimitSeconds` ended it. Now nothing new starts once a rollback has
-  begun, and the rollback waits for the operation already running, for 10 seconds at most. The same goes for a
-  transaction that fails while operations run in parallel in it, and for one whose operation ran out of
-  `RsBridgeConfig.timeout`. Affects `cats`, `zio` and `kyo`; a canceled transaction on `rapid` is still left to the
-  server's timeout.
+- **A canceled transaction could leave a write behind, outside the transaction.** The rollback was sent while an
+  operation was still running, and the driver refused it without a report. A write that waited for a connection could then
+  be sent on its own, and stay. Now nothing new starts once a rollback has begun, and the rollback waits for the running
+  operation, for 10 seconds at most. The same goes for a transaction that fails while operations run in parallel in it,
+  and for one whose operation ran out of `RsBridgeConfig.timeout`.
+- **A canceled transaction on `rapid` is rolled back.** It used to stay open, holding its locks, until the server ended it.
 
 ### Dependencies
 
-- `cats-effect` `3.7.2`. The build uses sbt `2.1.4`.
+- `cats-effect` `3.7.2`, `bridge4s` `1.0.0`. `fs2-reactive-streams`, `zio-interop-reactivestreams` and
+  `kyo-reactive-streams` are no longer used. The build uses sbt `2.1.4`.
 
 ## 7.2.1
 

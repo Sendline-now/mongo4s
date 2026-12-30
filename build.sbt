@@ -6,8 +6,7 @@ import scala.xml.{Elem, Node}
 lazy val currentOrganization  = "now.sendline"
 lazy val previousOrganization = "org.mongo4s"
 
-lazy val binaryCompatibleWith =
-  Set((currentOrganization, "7.0.0"), (currentOrganization, "7.1.0"), (currentOrganization, "7.1.1"), (currentOrganization, "7.2.0"))
+lazy val binaryCompatibleWith = Set.empty[(String, String)]
 
 lazy val requiredJdk = 25
 
@@ -33,12 +32,21 @@ Global / onLoad := {
 
 lazy val olderJdk: Option[File] = sys.env.get("MONGO4S_TEST_JAVA_HOME").map(file)
 
+lazy val olderJdkRelease: Int = olderJdk.fold(requiredJdk) { home =>
+  val version = IO.readLines(home / "release").collectFirst { case line if line.startsWith("JAVA_VERSION=") => line.split('"')(1) }
+  version.flatMap(_.split('.').head.toIntOption).getOrElse(sys.error(s"$home/release does not name a Java version"))
+}
+
+lazy val tooNewForOlderJdk = Map("Kyo" -> 25, "Ox" -> 21).filter { case (_, release) => release > olderJdkRelease }.keySet
+
 lazy val olderJdkSettings = olderJdk.toSeq.flatMap { home =>
   Seq(
     Test / fork          := true,
     Test / javaHome      := Some(home),
     Test / baseDirectory := (LocalRootProject / baseDirectory).value,
-    Test / testOptions += Tests.Filter(suite => !suite.contains("Kyo") && !suite.startsWith("mongo4s.kyo.")),
+    Test / testOptions += Tests.Filter { suite =>
+      !tooNewForOlderJdk.exists(runtime => suite.contains(runtime) || suite.startsWith(s"mongo4s.${runtime.toLowerCase}."))
+    },
   )
 }
 
@@ -95,7 +103,7 @@ lazy val commonSettings = relocationSettings ++ olderJdkSettings ++ Seq(
   organizationHomepage   := Some(uri("https://oss.sendline.now/")),
   homepage               := Some(uri("https://oss.sendline.now/mongo4s/")),
   description            := "Mongo client, bson-codecs and repositories for Scala 3",
-  version                := "7.2.1",
+  version                := "8.0.0",
   versionScheme          := Some("semver-spec"),
   scalaVersion           := Versions.scala3,
   parallelExecution      := true,
@@ -216,6 +224,7 @@ lazy val core = project
   .settings(
     name := "mongo4s-core",
     libraryDependencies ++= Seq(
+      Dependencies.Bridge4s.core,
       Dependencies.Mongo.driverCore,
       Dependencies.Mongo.driverReactive,
     ),
@@ -258,6 +267,16 @@ lazy val rapid = project
   )
   .dependsOn(core)
 
+lazy val ox = project
+  .in(file("runtime/ox"))
+  .settings(commonSettings)
+  .settings(
+    name                  := "mongo4s-ox",
+    mimaPreviousArtifacts := Set.empty,
+    libraryDependencies ++= Dependencies.Ox.all,
+  )
+  .dependsOn(core)
+
 lazy val runtime = project
   .in(file("runtime"))
   .settings(commonSettings)
@@ -270,6 +289,7 @@ lazy val runtime = project
     zio,
     kyo,
     rapid,
+    ox,
   )
 
 lazy val repositories = project
@@ -313,6 +333,7 @@ lazy val repositoriesTests = project
     cats,
     zio,
     rapid,
+    ox,
     kyo,
     bsonMedeia,
     bsonZio,
@@ -342,6 +363,7 @@ lazy val examples = project
     zio,
     kyo,
     rapid,
+    ox,
     repositories,
     bsonMedeia,
     bsonZio,
@@ -379,6 +401,7 @@ lazy val benchmarks = project
     zio,
     kyo,
     rapid,
+    ox,
   )
 
 lazy val it = project
@@ -407,6 +430,7 @@ lazy val it = project
     zio,
     kyo,
     rapid,
+    ox,
     bsonMedeia,
     repositories,
     testkit,
