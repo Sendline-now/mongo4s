@@ -7,7 +7,7 @@
 logic is testable without a running MongoDB.
 
 ```scala
-libraryDependencies += "now.sendline" %% "mongo4s-testkit" % "8.0.0" % Test
+libraryDependencies += "now.sendline" %% "mongo4s-testkit" % "8.0.1" % Test
 ```
 
 ```scala
