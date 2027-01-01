@@ -6,7 +6,7 @@ object Dependencies {
     val scala3     = "3.9.0"
     val scala3Next = "3.10.1"
 
-    val bridge4s = "1.0.0"
+    val bridge4s = "1.0.1"
 
     val mongo = "5.17.0"
 
@@ -15,7 +15,7 @@ object Dependencies {
     val catsEffectTesting = "1.8.0"
     val fs2               = "3.16.0"
 
-    val zio                       = "2.1.28"
+    val zio                       = "2.2.0"
     val zioPrelude                = "1.0.0-RC49"
     val zioInteropReactiveStreams = "2.0.2"
 
