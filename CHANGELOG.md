@@ -8,6 +8,12 @@ Notable changes per release. Breaking changes and how to migrate are in
 This file starts at `2.0.0`. `1.0.0` was released without one, and `1.1.0` was never published — its changes are
 part of `2.0.0` below.
 
+## Unreleased
+
+### Changed
+
+- `zio` `2.2.0` and bridge4s `1.0.1`.
+
 ## 8.0.1 — 2026-12-31
 
 Binary compatible with `8.0.0`.
